@@ -9,6 +9,5 @@ type ArticleReader interface {
 // Storage persists and retrieves articles
 type Storage interface {
 	ArticleReader
-
 	AddArticles(articles []*Article) error
 }
