@@ -20,6 +20,7 @@ import (
 var feeds = []string{
 	"https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
 	"https://feeds.bbci.co.uk/news/rss.xml",
+	"https://www.heise.de/rss/heise-atom.xml",
 }
 
 // dbPath is the BoltDB file shared with the API. It is resolved relative to the
