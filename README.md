@@ -1,1 +1,228 @@
 # go-news
+
+go-news is a small, modular news aggregator written in Go. A **worker** periodically
+fetches RSS/Atom feeds and stores their articles in a local
+[bbolt](https://github.com/etcd-io/bbolt) database; an **API** server exposes the
+stored articles as JSON over HTTP.
+
+## Architecture
+
+```
+RSS/Atom feeds
+      │
+      │ fetch + parse
+      ▼
+┌──────────┐  open → write → close  ┌────────────────────┐
+│  worker  │───────────────────────▶│    articles.db     │
+└──────────┘                        │ bucket: "articles" │
+                                    └────────────────────┘
+                                               ▲
+                                    open → read → close
+                                      (per request)
+                                               │
+                                    ┌──────────┴─────────┐
+                                    │        api         │─── HTTP/JSON ───▶ clients
+                                    └────────────────────┘
+```
+
+The worker and the API run as two independent processes that share the same
+database file. Each process opens the database only for the duration of a single
+operation and closes it immediately afterwards (see
+[Storage and concurrency](#storage-and-concurrency)).
+
+## Modules
+
+The repository is a Go workspace (see `go.work`) made up of four modules:
+
+| Module | Path | Import path | Depends on | Purpose |
+|---|---|---|---|---|
+| `domain` | `domain/` | `github.com/abuft/go-news/domain` | – | Core entities and interfaces |
+| `storage` | `storage/` | `github.com/abuft/go-news/storage` | `domain`, bbolt | Persistence |
+| `worker` | `worker/` | `github.com/abuft/go-news/worker` | `domain`, `storage`, gofeed | Feed polling and ingestion |
+| `api` | `api/` | `github.com/abuft/go-news/api` | `domain`, `storage` | HTTP/JSON read API |
+
+### `domain`
+
+Plain Go types and interfaces with no third-party dependencies:
+
+- `Article` – a single news article (ID, title, description, link, publication
+  date, feed title).
+- `Feed` – an RSS/Atom feed (title, description, link, articles).
+- `Fetcher` – fetches and parses a feed from a URL; implemented by the worker's
+  `reader.RSSReader`.
+- `ArticleReader` / `Storage` – read-only and read/write access to stored
+  articles; implemented by the storage module.
+
+Because the other modules depend only on these interfaces, the storage engine
+and the feed parser can be replaced without touching the rest of the code.
+
+### `storage`
+
+```text
+storage/
+├── store.go    BoltStore  – domain.Storage backed by bbolt
+└── reader.go   BoltReader – domain.ArticleReader with per-call open/close
+```
+
+- `BoltStore` opens the BoltDB file (`./articles.db`, mode `0600`). When opened
+  read-write it creates the `articles` bucket if missing.
+- `AddArticles` writes all articles in a single transaction. Articles are keyed
+  by `Article.ID` (the feed item's GUID) and stored as JSON, so re-fetching the
+  same item overwrites the previous copy.
+- `GetRecent(n)` reads all articles in one view transaction and returns up to
+  `n` of them sorted by publication date, newest first. Articles without a
+  publication date are returned last.
+- `GetByID(id)` returns a single article, or a nil article when the ID is
+  unknown.
+- `BoltReader` opens the database read-only for each call and closes it
+  immediately, so the API never holds the file lock between requests.
+- The file lock is acquired with a 5 second `openTimeout`; bbolt retries until
+  the timeout expires.
+
+### `worker`
+
+```text
+worker/
+├── cmd/worker/main.go         entrypoint and polling loop
+└── internal/reader/reader.go  RSSReader – domain.Fetcher via gofeed
+```
+
+- On startup it creates the database and `articles` bucket (then closes it) and
+  fetches the feeds once immediately.
+- It polls the URLs in the `feeds` slice (`cmd/worker/main.go`) every
+  5 minutes using a `time.Ticker`.
+- Each cycle fetches every feed first (network I/O while no database lock is
+  held), then opens the store, writes all retrieved articles in one transaction,
+  and closes it.
+- Feeds that fail to download or parse are logged and skipped; the worker keeps
+  polling.
+- `SIGINT`/`SIGTERM` cancel the context, aborting in-flight fetches and
+  stopping the loop gracefully.
+- `internal/reader.RSSReader` implements `domain.Fetcher` with
+  [`holmes89/gofeed`](https://github.com/holmes89/gofeed), mapping feed items to
+  `domain.Article` values (GUID → `ID`, `PublishedParsed` → `Published`).
+
+### `api`
+
+```text
+api/
+├── cmd/api/main.go              HTTP server entrypoint
+└── internal/handlers/handlers.go Handlers – HTTP endpoints
+```
+
+- Starts an HTTP server on `:8080` and wires a `storage.BoltReader` into the
+  handlers; no database handle is held at startup.
+- Routes are registered on a `http.ServeMux`; currently only `GET /articles`
+  is exposed.
+- Storage failures are reported as `500 Internal Server Error`.
+
+## Storage and concurrency
+
+bbolt allows only one process to open a database file at a time: an open
+read-write handle holds an **exclusive** `flock`, and an open read-only handle
+holds a **shared** `flock` that cannot be granted while an exclusive lock is
+held. A long-lived writer therefore blocks readers, and vice versa.
+
+go-news works around this by making both processes acquire the lock only
+briefly:
+
+| Process | Database is open |
+|---|---|
+| worker | only while writing one cycle's articles (feeds are fetched beforehand) |
+| api | only for the duration of a single request |
+
+A request that arrives exactly while the worker is writing waits for the lock
+(at most `openTimeout`, i.e. 5 seconds; in practice milliseconds). If the API
+ever needs long-lived connections or higher read throughput, switching the
+storage implementation to a database with multi-process reader/writer support
+(for example SQLite in WAL mode) would be the next step.
+
+## Getting started
+
+Requirements: Go 1.26.8 or newer (see the `go.mod` files).
+
+Both binaries resolve `./articles.db` relative to the **current working
+directory**, so start them from the repository root:
+
+```bash
+# terminal 1 – fetch feeds and store articles
+go run ./worker/cmd/worker
+
+# terminal 2 – serve the stored articles
+go run ./api/cmd/api
+```
+
+The worker fetches once immediately on startup, so the API has data as soon as
+the first fetch completes. Example request:
+
+```bash
+curl 'http://localhost:8080/articles?count=3'
+```
+
+```json
+[
+  {
+    "ID": "https://example.com/article-1",
+    "Title": "Example headline",
+    "Description": "Short summary from the feed.",
+    "Link": "https://example.com/article-1",
+    "Published": "2026-12-23T12:00:00Z",
+    "FeedTitle": "Example News"
+  }
+]
+```
+
+`Published` is `null` when the feed does not provide a parseable date.
+
+## API reference
+
+### `GET /articles`
+
+Returns the most recent articles as a JSON array, newest first.
+
+| Query parameter | Type | Default | Description |
+|---|---|---|---|
+| `count` | integer > 0 | `10` | Maximum number of articles to return |
+
+Responses:
+
+| Status | Meaning |
+|---|---|
+| `200` | JSON array of articles (may be empty) |
+| `405` | HTTP method other than `GET` |
+| `500` | Opening or reading the database failed |
+
+## Configuration
+
+The project currently uses constants rather than flags or environment
+variables:
+
+| Setting | Value | Location |
+|---|---|---|
+| Database file | `./articles.db` | `api/cmd/api/main.go`, `worker/cmd/worker/main.go` |
+| HTTP listen address | `:8080` | `api/cmd/api/main.go` |
+| Poll interval | 5 minutes | `worker/cmd/worker/main.go` |
+| Feed URLs | `feeds` slice | `worker/cmd/worker/main.go` |
+| Database lock timeout | 5 seconds | `storage/store.go` (`openTimeout`) |
+
+## Development
+
+The modules are linked through `go.work`, so local changes are picked up
+without `replace` directives or publishing versions.
+
+```bash
+# format
+gofmt -l -w ./api ./domain ./storage ./worker
+
+# vet each module
+(cd api && go vet ./...)
+(cd domain && go vet ./...)
+(cd storage && go vet ./...)
+(cd worker && go vet ./...)
+
+# build both binaries
+go build -o /tmp/go-news-api ./api/cmd/api
+go build -o /tmp/go-news-worker ./worker/cmd/worker
+```
+
+There are currently no automated tests in the repository.

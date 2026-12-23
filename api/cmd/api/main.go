@@ -1,3 +1,5 @@
+// Command api serves the articles stored in the shared BoltDB database as JSON
+// over HTTP.
 package main
 
 import (
@@ -9,14 +11,20 @@ import (
 	"github.com/abuft/go-news/storage"
 )
 
-func main() {
-	store, err := storage.NewBoltStore("./articles.db", true)
-	if err != nil {
-		log.Fatalf("failed to initialize storage: %v", err)
-	}
-	defer store.Close()
+// dbPath is the BoltDB file shared with the worker. It is resolved relative to
+// the process working directory, so the API must be started from the repository
+// root (or the path adjusted) to see the same file as the worker.
+const dbPath = "./articles.db"
 
-	h := handlers.New(store)
+// main wires the article reader and HTTP handlers together and starts the
+// server on :8080.
+func main() {
+	// bbolt locks the database file while a handle is open, so the API opens it
+	// per request instead of holding it open: the worker process must be able to
+	// open the same file to store new articles.
+	reader := storage.NewBoltReader(dbPath)
+
+	h := handlers.New(reader)
 
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -25,5 +33,4 @@ func main() {
 	if err := http.ListenAndServe(":8080", mux); err != nil {
 		log.Fatal(err)
 	}
-
 }

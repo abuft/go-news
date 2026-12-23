@@ -1,3 +1,9 @@
+// Package storage provides a bbolt-backed implementation of the domain storage
+// interfaces.
+//
+// bbolt locks the database file for as long as a handle is open, so the worker
+// and API processes open the file only for the duration of a single operation
+// and close it immediately afterwards (see BoltReader for the read side).
 package storage
 
 import (
@@ -10,19 +16,36 @@ import (
 	"go.etcd.io/bbolt"
 )
 
-const articlesBucketName = "articles"
+const (
+	// articlesBucketName is the name of the top-level bbolt bucket holding the
+	// articles.
+	articlesBucketName = "articles"
+
+	// openTimeout is how long bbolt keeps retrying to acquire the database file
+	// lock before returning a timeout error. The worker and the API open the
+	// file independently, so a short grace period absorbs the overlap.
+	openTimeout = 5 * time.Second
+)
 
 var _ domain.Storage = (*BoltStore)(nil)
 
+// BoltStore implements domain.Storage on top of a bbolt database file.
 type BoltStore struct {
 	// db is the underlying BoltDB database instance.
 	db *bbolt.DB
 }
 
+// NewBoltStore opens the BoltDB database file at dbPath. When readOnly is
+// false, the articles bucket is created if it does not exist yet.
+//
+// The returned store holds the database file lock until Close is called, so
+// callers should keep it open for as short a time as possible. BoltReader wraps
+// this behaviour for read access.
 func NewBoltStore(dbPath string, readOnly bool) (*BoltStore, error) {
-	// Open the BoltDB database file.
+	// Open the BoltDB database file. bbolt retries acquiring the file lock
+	// until openTimeout expires.
 	db, err := bbolt.Open(dbPath, 0600, &bbolt.Options{
-		Timeout:  1 * time.Second,
+		Timeout:  openTimeout,
 		ReadOnly: readOnly,
 	})
 	if err != nil {
@@ -44,10 +67,13 @@ func NewBoltStore(dbPath string, readOnly bool) (*BoltStore, error) {
 	return &BoltStore{db: db}, nil
 }
 
+// Close closes the database file and releases its lock.
 func (s *BoltStore) Close() error {
 	return s.db.Close()
 }
 
+// AddArticles stores all articles in a single transaction. Articles are keyed
+// by ID, so storing an article that already exists replaces the previous copy.
 func (s *BoltStore) AddArticles(articles []*domain.Article) error {
 	return s.db.Update(func(tx *bbolt.Tx) error {
 		bucket := tx.Bucket([]byte(articlesBucketName))
@@ -55,6 +81,7 @@ func (s *BoltStore) AddArticles(articles []*domain.Article) error {
 			return fmt.Errorf("articles bucket not found")
 		}
 
+		// JSON-encode each article and store it under its ID.
 		for _, article := range articles {
 			data, err := json.Marshal(article)
 			if err != nil {
@@ -72,16 +99,19 @@ func (s *BoltStore) AddArticles(articles []*domain.Article) error {
 	})
 }
 
-func (s *BoltStore) GetRecent(n int) []*domain.Article {
+// GetRecent returns up to n articles sorted by publication date, newest first.
+// Articles without a publication date are returned at the end.
+func (s *BoltStore) GetRecent(n int) ([]*domain.Article, error) {
 	var articles []*domain.Article
 
-	s.db.View(func(tx *bbolt.Tx) error {
+	// Read and decode every article in a single read-only transaction.
+	err := s.db.View(func(tx *bbolt.Tx) error {
 		bucket := tx.Bucket([]byte(articlesBucketName))
 		if bucket == nil {
-			return nil
+			return nil // No articles have been stored yet.
 		}
 
-		bucket.ForEach(func(k, v []byte) error {
+		return bucket.ForEach(func(k, v []byte) error {
 			var article domain.Article
 			if err := json.Unmarshal(v, &article); err != nil {
 				return fmt.Errorf("failed to unmarshal article: %w", err)
@@ -89,9 +119,10 @@ func (s *BoltStore) GetRecent(n int) []*domain.Article {
 			articles = append(articles, &article)
 			return nil
 		})
-
-		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	// Sort by publication date, newest first
 	slices.SortFunc(articles, func(a, b *domain.Article) int {
@@ -108,13 +139,16 @@ func (s *BoltStore) GetRecent(n int) []*domain.Article {
 		return b.Published.Compare(*a.Published)
 	})
 
+	// Clamp n to the number of stored articles so slicing never panics.
 	if n > len(articles) {
 		n = len(articles)
 	}
 
-	return articles[:n]
+	return articles[:n], nil
 }
 
+// GetByID returns the article with the given ID. When no article matches, it
+// returns a nil article and a nil error.
 func (s *BoltStore) GetByID(id string) (*domain.Article, error) {
 	var article *domain.Article
 
