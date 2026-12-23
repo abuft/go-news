@@ -1,1 +1,31 @@
+# Makefile build output (make build)
+/bin/
+
+# Runtime database created by the worker (articles.db)
 *.db
+
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binaries, built with `go test -c`
+*.test
+
+# Coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Dependency directory (uncomment if the project starts vendoring)
+# vendor/
+
+# Go workspace files (go.work, go.work.sum) are intentionally committed: the
+# modules resolve each other through the workspace, so fresh clones need them.
+
+# Local environment files
+.env
+

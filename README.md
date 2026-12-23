@@ -210,6 +210,25 @@ variables:
 The modules are linked through `go.work`, so local changes are picked up
 without `replace` directives or publishing versions.
 
+A `Makefile` wraps the common tasks (run it from the repository root):
+
+| Command | Description |
+|---|---|
+| `make` or `make help` | List available targets |
+| `make build` | Build `bin/api` and `bin/worker` |
+| `make run-api` | Run the API server |
+| `make run-worker` | Run the worker |
+| `make test` | Run the tests of every module |
+| `make test-race` | Run all tests with the race detector |
+| `make cover` | Run all tests with coverage |
+| `make vet` | Run `go vet` on every module |
+| `make fmt` | Format all Go sources |
+| `make fmt-check` | Fail if any source is not gofmt-formatted |
+| `make check` | `fmt-check` + `vet` + `test` |
+| `make clean` | Remove build artifacts |
+
+The same steps without `make`:
+
 ```bash
 # format
 gofmt -l -w ./api ./domain ./storage ./worker
@@ -221,8 +240,32 @@ gofmt -l -w ./api ./domain ./storage ./worker
 (cd worker && go vet ./...)
 
 # build both binaries
-go build -o /tmp/go-news-api ./api/cmd/api
-go build -o /tmp/go-news-worker ./worker/cmd/worker
+mkdir -p bin
+go build -o bin/api ./api/cmd/api
+go build -o bin/worker ./worker/cmd/worker
 ```
 
-There are currently no automated tests in the repository.
+## Testing
+
+Every module has tests, and they run entirely offline (no network access is
+required):
+
+| Module | Test files | What is covered |
+|---|---|---|
+| `domain` | `domain/article_test.go` | JSON shape and round-trip of `Article`, including a nil publication date |
+| `storage` | `storage/store_test.go` | adding/reading/overwriting articles, ordering and limiting of `GetRecent`, unknown IDs, and that `BoltReader` does not hold the file lock |
+| `api` | `api/internal/handlers/handlers_test.go` | `GET /articles` JSON output, `count` parsing and defaults, 405 for other methods, 500 on storage errors |
+| `worker` | `worker/internal/reader/reader_test.go`, `worker/cmd/worker/main_test.go` | RSS parsing (fields, dates, HTTP/invalid-document/canceled-context errors) and per-cycle ingestion with a fake fetcher against a temporary database |
+
+Run the tests with `make test` (or `make test-race` for the race detector), or
+from each module directory:
+
+```bash
+(cd domain && go test ./...)
+(cd storage && go test ./...)
+(cd api && go test ./...)
+(cd worker && go test ./...)
+```
+
+Add `-race` to also check for data races, for example
+`(cd storage && go test -race ./...)` or `make test-race`.
