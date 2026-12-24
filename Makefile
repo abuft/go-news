@@ -8,7 +8,7 @@ MODULES ?= domain storage api worker
 BIN_DIR ?= bin
 
 .DEFAULT_GOAL := help
-.PHONY: help build run-api run-worker test test-race cover vet fmt fmt-check check clean
+.PHONY: help build run-api run-worker backfill test test-race cover vet fmt fmt-check check clean
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -23,6 +23,9 @@ run-api: ## Run the HTTP API server
 
 run-worker: ## Run the feed worker
 	$(GO) run ./worker/cmd/worker
+
+backfill: ## Index all stored articles for semantic search and exit
+	$(GO) run ./worker/cmd/worker -backfill
 
 test: ## Run the tests of every module
 	@set -e; for m in $(MODULES); do \

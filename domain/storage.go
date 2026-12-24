@@ -1,5 +1,7 @@
 package domain
 
+import "context"
+
 // ArticleReader provides read-only access to stored articles.
 type ArticleReader interface {
 	// GetRecent returns up to n articles sorted by publication date, newest
@@ -15,5 +17,11 @@ type Storage interface {
 	ArticleReader
 	// AddArticles stores the given articles, replacing any previously stored
 	// article with the same ID.
-	AddArticles(articles []*Article) error
+	AddArticles(ctx context.Context, articles []*Article) error
+	Close() error
+}
+
+type SearchableStorage interface {
+	Storage
+	Searchable
 }

@@ -1,6 +1,10 @@
 package storage
 
-import "github.com/abuft/go-news/domain"
+import (
+	"math"
+
+	"github.com/abuft/go-news/domain"
+)
 
 var _ domain.ArticleReader = (*BoltReader)(nil)
 
@@ -45,4 +49,17 @@ func (r *BoltReader) GetByID(id string) (*domain.Article, error) {
 	defer store.Close()
 
 	return store.GetByID(id)
+}
+
+// GetAll returns every stored article, newest first. It is used to backfill the
+// semantic search index. The database is opened for the duration of the read
+// only.
+func (r *BoltReader) GetAll() ([]*domain.Article, error) {
+	store, err := NewBoltStore(r.dbPath, true)
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+
+	return store.GetRecent(math.MaxInt)
 }

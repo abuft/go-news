@@ -7,6 +7,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -74,7 +75,11 @@ func (s *BoltStore) Close() error {
 
 // AddArticles stores all articles in a single transaction. Articles are keyed
 // by ID, so storing an article that already exists replaces the previous copy.
-func (s *BoltStore) AddArticles(articles []*domain.Article) error {
+func (s *BoltStore) AddArticles(ctx context.Context, articles []*domain.Article) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	return s.db.Update(func(tx *bbolt.Tx) error {
 		bucket := tx.Bucket([]byte(articlesBucketName))
 		if bucket == nil {

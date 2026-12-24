@@ -174,6 +174,38 @@ curl 'http://localhost:8080/articles?count=3'
 
 `Published` is `null` when the feed does not provide a parseable date.
 
+## Local services (Ollama and Qdrant)
+
+The optional `docker-compose.yml` starts the services used for embeddings:
+Ollama on `11434` and Qdrant on `6333`/`6334`. It runs with **rootless Podman**
+as your normal user — Docker, the Docker daemon, and root access are not
+required:
+
+```bash
+podman compose up -d     # or: podman-compose up -d
+podman compose ps
+podman compose logs -f ollama
+podman compose down      # stop and remove the containers
+```
+
+Requirements and notes:
+
+- Podman 4.7+ and a compose provider, e.g.
+  `sudo apt install podman podman-compose uidmap`.
+- If `podman compose` picks the Docker Compose plugin, pin the provider in
+  `~/.config/containers/containers.conf`
+  (`[engine] compose_providers = ["/usr/bin/podman-compose"]`) or export
+  `PODMAN_COMPOSE_PROVIDER=/usr/bin/podman-compose`.
+- The images are fully qualified (`docker.io/...`) because Podman has no
+  unqualified search registries configured by default.
+- Named volumes and ports above 1024 need no extra privileges rootless; images
+  and volumes live under `~/.local/share/containers/storage/`.
+- Rootless `restart: unless-stopped` only takes effect while the user session
+  exists; run `systemctl --user enable --now podman-restart.service` (and
+  `loginctl enable-linger "$USER"` if the services must survive logout).
+- Do not run `sudo podman` — it uses a separate rootful storage and would pull
+  the images again.
+
 ## API reference
 
 ### `GET /articles`
@@ -218,6 +250,7 @@ A `Makefile` wraps the common tasks (run it from the repository root):
 | `make build` | Build `bin/api` and `bin/worker` |
 | `make run-api` | Run the API server |
 | `make run-worker` | Run the worker |
+| `make backfill` | Index all stored articles for semantic search and exit |
 | `make test` | Run the tests of every module |
 | `make test-race` | Run all tests with the race detector |
 | `make cover` | Run all tests with coverage |

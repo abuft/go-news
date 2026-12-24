@@ -146,3 +146,112 @@ func TestFetchAndStoreOverwritesExistingArticle(t *testing.T) {
 		t.Errorf("Title = %q, want %q", article.Title, "New title")
 	}
 }
+
+// fakeIndexer records the articles passed to IndexArticles.
+type fakeIndexer struct {
+	articles []*domain.Article
+}
+
+func (f *fakeIndexer) IndexArticles(_ context.Context, articles []*domain.Article) int {
+	f.articles = append(f.articles, articles...)
+	return len(articles)
+}
+
+func TestFetchAndIndexStoresAndIndexesArticles(t *testing.T) {
+	dbPath := newTestDBPath(t)
+	fetcher := fakeFetcher{feeds: map[string]*domain.Feed{
+		"feed-1": {
+			Title: "Feed One",
+			Articles: []*domain.Article{
+				{ID: "article-1", Title: "First"},
+				{ID: "article-2", Title: "Second"},
+			},
+		},
+	}}
+	indexer := &fakeIndexer{}
+
+	fetchAndIndex(context.Background(), fetcher, dbPath, []string{"feed-1"}, indexer)
+
+	if len(indexer.articles) != 2 {
+		t.Fatalf("indexed %d articles, want 2", len(indexer.articles))
+	}
+	if indexer.articles[0].ID != "article-1" || indexer.articles[1].ID != "article-2" {
+		t.Errorf("indexed article IDs = [%s %s], want [article-1 article-2]",
+			indexer.articles[0].ID, indexer.articles[1].ID)
+	}
+
+	// The articles must also be persisted in the database.
+	articles := readStoredArticles(t, dbPath)
+	if len(articles) != 2 {
+		t.Fatalf("stored %d articles, want 2", len(articles))
+	}
+}
+
+func TestFetchAndIndexSkipsIndexerWithoutFeeds(t *testing.T) {
+	dbPath := newTestDBPath(t)
+	fetcher := fakeFetcher{errs: map[string]error{"feed-broken": errors.New("download failed")}}
+	indexer := &fakeIndexer{}
+
+	fetchAndIndex(context.Background(), fetcher, dbPath, []string{"feed-broken"}, indexer)
+
+	if len(indexer.articles) != 0 {
+		t.Errorf("indexed %d articles without a successful fetch, want 0", len(indexer.articles))
+	}
+}
+
+func TestBackfillIndexIndexesStoredArticles(t *testing.T) {
+	dbPath := newTestDBPath(t)
+	ctx := context.Background()
+
+	seed, err := storage.NewBoltStore(dbPath, false)
+	if err != nil {
+		t.Fatalf("opening database: %v", err)
+	}
+	if err := seed.AddArticles(ctx, []*domain.Article{
+		{ID: "article-1", Title: "First"},
+		{ID: "article-2", Title: "Second"},
+	}); err != nil {
+		t.Fatalf("seeding articles: %v", err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatalf("closing database: %v", err)
+	}
+
+	indexer := &fakeIndexer{}
+	if err := backfillIndex(ctx, storage.NewBoltReader(dbPath), indexer); err != nil {
+		t.Fatalf("backfillIndex() error: %v", err)
+	}
+
+	if len(indexer.articles) != 2 {
+		t.Fatalf("indexed %d articles, want 2", len(indexer.articles))
+	}
+
+	ids := map[string]bool{}
+	for _, article := range indexer.articles {
+		ids[article.ID] = true
+	}
+	if !ids["article-1"] || !ids["article-2"] {
+		t.Errorf("indexed article IDs = %v, want article-1 and article-2", ids)
+	}
+}
+
+func TestBackfillIndexWithoutStoredArticles(t *testing.T) {
+	dbPath := newTestDBPath(t)
+
+	seed, err := storage.NewBoltStore(dbPath, false)
+	if err != nil {
+		t.Fatalf("creating database: %v", err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatalf("closing database: %v", err)
+	}
+
+	indexer := &fakeIndexer{}
+	if err := backfillIndex(context.Background(), storage.NewBoltReader(dbPath), indexer); err != nil {
+		t.Fatalf("backfillIndex() error: %v", err)
+	}
+
+	if len(indexer.articles) != 0 {
+		t.Errorf("indexed %d articles from an empty database, want 0", len(indexer.articles))
+	}
+}

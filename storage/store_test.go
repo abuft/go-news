@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func TestAddArticlesAndGetByID(t *testing.T) {
 		FeedTitle:   "Example News",
 	}
 
-	if err := store.AddArticles([]*domain.Article{article}); err != nil {
+	if err := store.AddArticles(context.Background(), []*domain.Article{article}); err != nil {
 		t.Fatalf("AddArticles() error: %v", err)
 	}
 
@@ -83,10 +84,10 @@ func TestAddArticlesAndGetByID(t *testing.T) {
 func TestAddArticlesOverwritesExistingArticle(t *testing.T) {
 	store := newStore(t)
 
-	if err := store.AddArticles([]*domain.Article{newArticle("article-1", "Old title", nil)}); err != nil {
+	if err := store.AddArticles(context.Background(), []*domain.Article{newArticle("article-1", "Old title", nil)}); err != nil {
 		t.Fatalf("first AddArticles() error: %v", err)
 	}
-	if err := store.AddArticles([]*domain.Article{newArticle("article-1", "New title", nil)}); err != nil {
+	if err := store.AddArticles(context.Background(), []*domain.Article{newArticle("article-1", "New title", nil)}); err != nil {
 		t.Fatalf("second AddArticles() error: %v", err)
 	}
 
@@ -123,7 +124,7 @@ func TestGetRecentSortsNewestFirstAndLimitsResults(t *testing.T) {
 		newArticle("newest", "Newest", timePtr(time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC))),
 		newArticle("middle", "Middle", timePtr(time.Date(2026, time.December, 22, 12, 0, 0, 0, time.UTC))),
 	}
-	if err := store.AddArticles(articles); err != nil {
+	if err := store.AddArticles(context.Background(), articles); err != nil {
 		t.Fatalf("AddArticles() error: %v", err)
 	}
 
@@ -172,7 +173,7 @@ func TestBoltReaderReadsWithoutHoldingTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBoltStore() error: %v", err)
 	}
-	if err := writer.AddArticles([]*domain.Article{newArticle("article-1", "Headline", nil)}); err != nil {
+	if err := writer.AddArticles(context.Background(), []*domain.Article{newArticle("article-1", "Headline", nil)}); err != nil {
 		t.Fatalf("AddArticles() error: %v", err)
 	}
 	if err := writer.Close(); err != nil {
