@@ -135,6 +135,7 @@ func backfillIndex(ctx context.Context, boltReader *storage.BoltReader, indexer 
 // With -backfill it only indexes the articles that are already stored.
 func main() {
 	backfill := flag.Bool("backfill", false, "index all stored articles for semantic search and exit")
+	interval := flag.Int("interval", 5, "interval in minutes for fetching new feeds")
 	flag.Parse()
 
 	// Create the database and articles bucket up front, then release the lock so
@@ -184,8 +185,8 @@ func main() {
 		cancel()
 	}()
 
-	fmt.Println("Worker started, fetching feeds every 5 minutes...")
-	ticker := time.NewTicker(5 * time.Minute)
+	fmt.Printf("Worker started, fetching feeds every %d minutes...\n", *interval)
+	ticker := time.NewTicker(time.Duration(*interval) * time.Minute)
 	defer ticker.Stop()
 
 	// Fetch once at startup so the API has data without waiting for a tick.

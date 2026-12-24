@@ -1,0 +1,261 @@
+openapi: 3.0.3
+info:
+  title: go-news API
+  version: 0.1.0
+  description: |
+    Read-only JSON API over the articles stored in the shared BoltDB database,
+    plus optional semantic search backed by Ollama embeddings and Qdrant.
+
+    Article endpoints always respond with a JSON array. Errors are plain-text
+    bodies produced by `http.Error`, documented per endpoint.
+
+    The same server also hosts the interactive explorer at `/`, the HTML
+    overview at `/docs/`, and this document at `/openapi.json` and
+    `/openapi.yaml`.
+servers:
+  - url: ./
+    description: Same origin as the API server
+tags:
+  - name: Articles
+    description: Stored articles, newest first.
+  - name: Search
+    description: Semantic search over indexed articles.
+  - name: Documentation
+    description: Machine-readable API description and HTML overview.
+paths:
+  /articles:
+    get:
+      tags: [Articles]
+      operationId: listArticles
+      summary: List the most recent articles
+      description: |
+        Returns up to `count` stored articles sorted by publication date, newest
+        first. Articles without a publication date are returned last.
+
+        Missing, non-numeric or non-positive `count` values fall back to the
+        default of 10. `limit` is accepted as an alias.
+      parameters:
+        - $ref: '#/components/parameters/Count'
+      responses:
+        '200':
+          description: Articles, newest first. May be empty.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Article'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/StorageError'
+  /articles/recent:
+    get:
+      tags: [Articles]
+      operationId: listRecentArticles
+      summary: List the most recent articles (recent route)
+      description: |
+        Same as `GET /articles`, but the parameter is named `limit` (the `count`
+        alias is accepted as well).
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Recent articles, newest first. May be empty.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Article'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/StorageError'
+  /search:
+    get:
+      tags: [Search]
+      operationId: searchArticles
+      summary: Semantic search over indexed articles
+      description: |
+        Embeds `q` with Ollama (`nomic-embed-text`) and queries the Qdrant
+        collection. Results are sorted by cosine similarity, highest first;
+        stale index entries whose article no longer exists are omitted.
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Search matches, most similar first. May be empty.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SearchResult'
+        '400':
+          $ref: '#/components/responses/SearchBadRequest'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/SearchError'
+        '503':
+          $ref: '#/components/responses/SearchUnavailable'
+  /openapi.json:
+    get:
+      tags: [Documentation]
+      operationId: getOpenAPISpecJSON
+      summary: OpenAPI document as JSON
+      responses:
+        '200':
+          description: This OpenAPI document serialized as JSON.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /openapi.yaml:
+    get:
+      tags: [Documentation]
+      operationId: getOpenAPISpecYAML
+      summary: OpenAPI document as YAML
+      responses:
+        '200':
+          description: This OpenAPI document as YAML.
+          content:
+            application/yaml:
+              schema:
+                type: string
+  /docs/:
+    get:
+      tags: [Documentation]
+      operationId: getDocs
+      summary: HTML overview of the API
+      responses:
+        '200':
+          description: Human-readable endpoint, parameter, response and schema overview.
+          content:
+            text/html:
+              schema:
+                type: string
+  /:
+    get:
+      tags: [Documentation]
+      operationId: getExplorer
+      summary: Interactive web UI
+      description: Single-page explorer for the three API endpoints.
+      responses:
+        '200':
+          description: HTML explorer page.
+          content:
+            text/html:
+              schema:
+                type: string
+components:
+  parameters:
+    Count:
+      name: count
+      in: query
+      required: false
+      description: Maximum number of articles to return.
+      schema:
+        type: integer
+        minimum: 1
+        default: 10
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of results to return.
+      schema:
+        type: integer
+        minimum: 1
+        default: 10
+    Query:
+      name: q
+      in: query
+      required: true
+      description: Natural-language search query.
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    MethodNotAllowed:
+      description: HTTP method other than GET.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "method not allowed\n"
+    StorageError:
+      description: Opening or reading the BoltDB database failed.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "failed to load articles\n"
+    SearchBadRequest:
+      description: The `q` parameter is missing, or `limit` is not a positive integer.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "Missing query parameter 'q'\n"
+    SearchError:
+      description: Embedding the query or searching Qdrant failed.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "Search error: ...\n"
+    SearchUnavailable:
+      description: The search store was unavailable when the API started.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "semantic search is unavailable\n"
+  schemas:
+    Article:
+      type: object
+      description: A news article from an RSS/Atom feed.
+      required: [ID, Title, Description, Link, Published, FeedTitle]
+      properties:
+        ID:
+          type: string
+          description: Unique identifier, usually the feed item GUID or URL. Used as the storage key.
+          example: https://example.com/article-1
+        Title:
+          type: string
+          description: Headline of the article.
+          example: Example headline
+        Description:
+          type: string
+          description: Short summary from the feed. May be empty.
+          example: Short summary from the feed.
+        Link:
+          type: string
+          description: URL of the full article. May be empty.
+          example: https://example.com/article-1
+        Published:
+          type: string
+          format: date-time
+          nullable: true
+          description: Publication time, or null when the feed provides no parseable date.
+          example: "2026-12-23T12:00:00Z"
+        FeedTitle:
+          type: string
+          description: Title of the feed the article came from.
+          example: Example News
+    SearchResult:
+      type: object
+      description: One semantic search match.
+      required: [Article, Score]
+      properties:
+        Article:
+          $ref: '#/components/schemas/Article'
+        Score:
+          type: number
+          format: float
+          description: Cosine similarity between the query and article embeddings; higher is more similar.
+          example: 0.6375

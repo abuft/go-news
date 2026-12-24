@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>go-news explorer</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="page-header">
+    <h1>go-news explorer</h1>
+    <p class="subtitle">
+      Query the local go-news API: list stored articles or run a semantic search.
+    </p>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="request-heading">
+      <h2 id="request-heading">Request</h2>
+
+      <form id="request-form">
+        <div class="field">
+          <label for="endpoint">Endpoint</label>
+          <select id="endpoint">
+            <option value="/articles">Recent articles — GET /articles</option>
+            <option value="/articles/recent">Recent articles (recent route) — GET /articles/recent</option>
+            <option value="/search">Semantic search — GET /search</option>
+          </select>
+        </div>
+
+        <div class="field" id="query-field" hidden>
+          <label for="query">Search query <span class="required" aria-hidden="true">*</span></label>
+          <input id="query" type="text" placeholder="e.g. football championship" autocomplete="off">
+          <p class="hint">Sent as the <code>q</code> parameter.</p>
+        </div>
+
+        <div class="field">
+          <label for="limit"><span id="limit-label">Count</span></label>
+          <input id="limit" type="number" min="1" step="1" value="10" inputmode="numeric">
+          <p class="hint" id="limit-hint">Number of articles to return (default 10).</p>
+        </div>
+
+        <div class="actions">
+          <button id="submit" type="submit">Run request</button>
+        </div>
+      </form>
+
+      <p class="preview">Request: <code id="request-url">—</code></p>
+    </section>
+
+    <section class="panel" aria-labelledby="results-heading">
+      <div class="results-header">
+        <h2 id="results-heading">Results</h2>
+        <p id="status" class="status" role="status" aria-live="polite">No request yet.</p>
+      </div>
+
+      <div id="results" class="results"></div>
+
+      <details id="raw-container" class="raw" hidden>
+        <summary>Raw JSON</summary>
+        <pre><code id="raw-json"></code></pre>
+      </details>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <p>
+      Endpoints: <code>GET /articles?count=N</code>,
+      <code>GET /articles/recent?limit=N</code>,
+      <code>GET /search?q=…&amp;limit=N</code>
+    </p>
+    <p>
+      API docs: <a href="docs/">docs/</a> ·
+      OpenAPI: <a href="openapi.json">JSON</a> / <a href="openapi.yaml">YAML</a>
+    </p>
+  </footer>
+
+  <noscript>
+    <p class="notice error">This page needs JavaScript to query the API.</p>
+  </noscript>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

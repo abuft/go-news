@@ -20,6 +20,18 @@ func NewSearchHandlers(searchable domain.Searchable) *SearchHandlers {
 }
 
 func (sh *SearchHandlers) HandleSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// The search store is only available when Qdrant could be reached at
+	// startup; report a clear status instead of a 404 in that case.
+	if sh.searchable == nil {
+		http.Error(w, "semantic search is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
 	// Parse the query parameter from the request
 	query := r.URL.Query().Get("q")
 	if query == "" {
