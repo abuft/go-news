@@ -29,3 +29,4 @@ profile.cov
 # Local environment files
 .env
 
+.vscode/
