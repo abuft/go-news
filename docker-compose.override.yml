@@ -1,0 +1,23 @@
+# docker-compose.override.yml – host access for binaries started with
+# `go run`/`make`.
+#
+# The base docker-compose.yml only *exposes* the service ports on the
+# go-news-services network; it publishes none of them on the host. The Go
+# binaries use the built-in defaults http://localhost:11434 (Ollama) and
+# localhost:6334 (Qdrant gRPC), so publish the ports on the loopback interface
+# for processes running on the host:
+#
+#   docker compose up -d
+#
+# Compose merges this file automatically when it runs without an explicit -f.
+# To start the services without host access, name the base file explicitly:
+#
+#   docker compose -f docker-compose.yml up -d
+services:
+  ollama:
+    ports:
+      - "127.0.0.1:11434:11434"
+  qdrant:
+    ports:
+      - "127.0.0.1:6333:6333"   # REST API and dashboard
+      - "127.0.0.1:6334:6334"   # gRPC, used by go-news

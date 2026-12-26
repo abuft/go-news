@@ -175,21 +175,23 @@ For a custom Pages domain, allow that domain instead of or in addition to the `g
 
 ## 7. Run supporting services safely
 
-Use [docker-compose.yml](/home/ft/go/src/go-news/docker-compose.yml) to start Ollama and Qdrant on an internal Docker/Podman network:
+Use [docker-compose.yml](/home/ft/go/src/go-news/docker-compose.yml) to start Ollama and Qdrant on an internal Docker/Podman network. Name the base file explicitly so the repository's local override — which publishes the ports on the loopback interface — is not merged:
 
 ```bash
-docker compose up -d
+docker compose -f docker-compose.yml up -d
 # or
-podman compose up -d
+podman compose -f docker-compose.yml up -d
 ```
 
-The Compose file does not publish Ollama or Qdrant ports to the host. They are reachable only between containers on the `go-news-services` network.
+The base Compose file does not publish Ollama or Qdrant ports to the host. They are reachable only between containers on the `go-news-services` network.
 
 This is deliberate:
 
 - Ollama's HTTP port is not publicly exposed.
 - Qdrant's HTTP and gRPC ports are not publicly exposed.
 - Only the public reverse proxy or API host should be reachable from outside.
+
+The repository also ships `docker-compose.override.yml` for the local `make run-api`/`make run-worker` setup; it binds the same ports to `127.0.0.1` and is picked up automatically by `docker compose up -d` without `-f`. In a deployment, always pass `-f docker-compose.yml` as shown above.
 
 If the API and worker run outside Compose, configure an explicit, access-controlled route from that host to the services. Do not expose the service ports to `0.0.0.0` merely for local convenience.
 

@@ -213,6 +213,8 @@ podman compose up -d
 # or: docker compose up -d
 ```
 
+`docker-compose.override.yml` is merged automatically and publishes the ports on `127.0.0.1`, so the `localhost` URLs below work from the host. Add `-f docker-compose.yml` to skip the override when nothing outside the Compose network needs access.
+
 Pull the Ollama embedding model if needed:
 
 ```bash
