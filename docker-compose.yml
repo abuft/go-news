@@ -8,6 +8,14 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      # The image has no curl/wget, but the ollama CLI queries the API server
+      # on 127.0.0.1:11434 and exits non-zero while it is not answering.
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     networks:
       - go-news-services
 
@@ -22,6 +30,14 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      # The image has no curl/wget, but it ships bash: send GET /healthz over
+      # the REST port and require a "200" status line.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - go-news-services
 
