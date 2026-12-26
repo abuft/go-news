@@ -228,35 +228,147 @@ using your site's hostname. `/go-news` redirects to `/go-news/`.
 
 ## Local services (Ollama and Qdrant)
 
-The optional `docker-compose.yml` starts the services used for embeddings:
-Ollama on `11434` and Qdrant on `6333`/`6334`. It runs with **rootless Podman**
-as your normal user — Docker, the Docker daemon, and root access are not
-required:
+Semantic search (`GET /search`) is the only feature that needs external
+services:
 
-```bash
-podman compose up -d     # or: podman-compose up -d
-podman compose ps
-podman compose logs -f ollama
-podman compose down      # stop and remove the containers
+- **Ollama** generates embeddings; the code calls its `/api/embeddings`
+  endpoint on port `11434` with the `nomic-embed-text` model (768-dimensional
+  vectors).
+- **Qdrant** stores and searches the vectors; the code uses its gRPC endpoint on
+  port `6334`. Qdrant's REST API and dashboard listen on `6333`.
+
+[`docker-compose.yml`](docker-compose.yml) starts both services with named
+volumes for their data (`ollama-data`, `qdrant-data`), a dedicated
+`go-news-services` bridge network, `restart: unless-stopped` and
+`no-new-privileges`. The file is engine-neutral: the same definitions work with
+Docker Compose and with rootless Podman.
+
+| Service | Used for | Container port | Host port (local override) |
+|---|---|---|---|
+| Ollama | Embeddings (`/api/embeddings`) | `11434` | `127.0.0.1:11434` |
+| Qdrant | gRPC vector store (collection `articles`) | `6334` | `127.0.0.1:6334` |
+| Qdrant | REST API and dashboard | `6333` | `127.0.0.1:6333` |
+
+The Compose file only *exposes* these ports on the `go-news-services` network;
+it publishes none of them on the host. The Go binaries use the built-in
+defaults `http://localhost:11434` (Ollama) and `localhost:6334` (Qdrant gRPC),
+so when they run on the host — the usual development setup — publish the ports
+on the loopback interface with a small override file:
+
+```yaml
+# compose.local.yml – host access for binaries started with `go run`/`make`
+services:
+  ollama:
+    ports:
+      - "127.0.0.1:11434:11434"
+  qdrant:
+    ports:
+      - "127.0.0.1:6333:6333"   # REST API and dashboard
+      - "127.0.0.1:6334:6334"   # gRPC, used by go-news
 ```
 
-Requirements and notes:
+Pass both files to either engine with two `-f` flags (the commands below do
+this). The name `compose.local.yml` is deliberately not one of the auto-loaded
+override names (such as `compose.override.yaml` or
+`docker-compose.override.yml`), so passing it explicitly behaves the same with
+every Compose implementation and version. Binding to `127.0.0.1` keeps the
+services reachable from this machine only; omit the override when nothing
+outside the Compose network needs access. If the services were already
+started without the override, `up -d` recreates the containers to apply the
+published ports; the named volumes — including an already downloaded embedding
+model — are kept.
 
-- Podman 4.7+ and a compose provider, e.g.
-  `sudo apt install podman podman-compose uidmap`.
-- If `podman compose` picks the Docker Compose plugin, pin the provider in
+After the first start, download the embedding model into the `ollama-data`
+volume. This works with or without the override:
+
+```bash
+docker compose exec ollama ollama pull nomic-embed-text
+# Podman: podman compose exec ollama ollama pull nomic-embed-text
+```
+
+With the override in place, the HTTP API is equivalent:
+
+```bash
+curl http://localhost:11434/api/pull -d '{"model":"nomic-embed-text"}'
+```
+
+The worker and the API initialize semantic search only once at startup. If a
+service was unavailable at that moment, restart the process after the services
+are up, and run `make backfill` (or `go run ./worker/cmd/worker -backfill`) to
+index articles that were stored while search was disabled. Without working
+services the article endpoints keep serving; only `GET /search` answers `503`.
+
+### Docker
+
+Requirements: Docker Engine 24+ or Docker Desktop with the Compose v2 plugin
+(`docker compose version`). The user must be allowed to talk to the daemon,
+either as a member of the `docker` group or via `sudo`.
+
+```bash
+docker compose -f docker-compose.yml -f compose.local.yml up -d
+docker compose ps
+docker compose logs -f ollama
+docker compose down          # stop and remove the containers, keep the data
+docker compose down -v       # also delete the model and vector volumes
+```
+
+Notes:
+
+- The project — and therefore the named volumes — is named after the repository
+  directory by default, e.g. `go-news_ollama-data`; change it with `-p <name>`.
+- `expose` in the base file only documents the container ports; publishing
+  happens through the override. Do not publish the ports on `0.0.0.0` unless a
+  firewall or reverse proxy restricts access.
+- `restart: unless-stopped` survives reboots because the Docker daemon starts
+  the containers.
+- Check the services with `curl http://localhost:11434/api/version` and
+  `curl http://localhost:6333/healthz`.
+
+### Podman
+
+The same Compose file runs **rootless** as your normal user — no Docker
+daemon and no root access required. Requirements: Podman 4.7+ and a compose
+provider, e.g. `sudo apt install podman podman-compose uidmap`; check with
+`podman --version` and `podman compose version`. On macOS and Windows, start a
+Podman machine first (`podman machine init && podman machine start`).
+
+```bash
+podman compose -f docker-compose.yml -f compose.local.yml up -d
+podman compose ps
+podman compose logs -f ollama
+podman compose down          # stop and remove the containers, keep the data
+podman compose down -v       # also delete the model and vector volumes
+```
+
+Notes:
+
+- `podman compose` delegates to `docker-compose` or `podman-compose`. If it
+  picks a provider you do not want, pin it in
   `~/.config/containers/containers.conf`
   (`[engine] compose_providers = ["/usr/bin/podman-compose"]`) or export
   `PODMAN_COMPOSE_PROVIDER=/usr/bin/podman-compose`.
 - The images are fully qualified (`docker.io/...`) because Podman has no
   unqualified search registries configured by default.
-- Named volumes and ports above 1024 need no extra privileges rootless; images
-  and volumes live under `~/.local/share/containers/storage/`.
+- On Linux, rootless containers, images and volumes live under
+  `~/.local/share/containers/storage/`; named volumes and the ports in the
+  override (all above 1024) need no extra privileges.
 - Rootless `restart: unless-stopped` only takes effect while the user session
   exists; run `systemctl --user enable --now podman-restart.service` (and
   `loginctl enable-linger "$USER"` if the services must survive logout).
 - Do not run `sudo podman` — it uses a separate rootful storage and would pull
   the images again.
+
+### Verifying semantic search
+
+```bash
+curl http://localhost:11434/api/tags    # nomic-embed-text should be listed
+curl http://localhost:6333/healthz      # "healthz check passed"
+curl 'http://localhost:8080/search?q=latest+world+news&limit=5'
+```
+
+The first search can take a few seconds while Ollama loads the model. With the
+override in place, the Qdrant dashboard is available at
+`http://localhost:6333/dashboard`.
 
 ## API reference
 
