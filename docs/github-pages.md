@@ -18,7 +18,7 @@ The static assets are in [`api/web/static`](/home/ft/go/src/go-news/api/web/stat
 - `docs/index.html`
 - API documentation assets
 
-Pages can publish these assets safely, but the explorer is not a complete standalone application. Its JavaScript requests API paths such as `/articles` and `/search`, so it needs a separately hosted API.
+Pages can publish these assets safely, but the explorer is not a complete standalone application. Its JavaScript requests API paths such as `/articles`, `/search` and `/summary`, so it needs a separately hosted API.
 
 The API's static UI also fetches `openapi.json` relative to the current page. That file must be included in the Pages artifact.
 
