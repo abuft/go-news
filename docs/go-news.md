@@ -151,12 +151,15 @@ The API entry point is [`api/cmd/api/main.go`](/home/ft/go/src/go-news/api/cmd/a
 | `GET /articles` | Returns recent articles; `count` controls the limit, default 10 |
 | `GET /articles/recent` | Same behavior; uses `limit`, while also accepting `count` |
 | `GET /search?q=...&limit=10` | Returns semantic matches from Ollama and Qdrant |
+| `GET /summary?prompt=...&count=10` | Summarizes recent (or topic-selected) articles with Ollama (`llama3`) |
 | `GET /openapi.json` | Returns the embedded OpenAPI 3.0 document as JSON |
 | `GET /openapi.yaml` | Returns the embedded OpenAPI document as YAML |
 | `GET /docs/` | Returns a human-readable HTML API overview |
 | `GET /` | Returns the embedded interactive web UI |
 
 For article endpoints, missing or invalid positive limits use the default of 10. Invalid non-GET methods return 405. Storage failures return 500.
+
+`GET /summary` returns a JSON object with `summary`, `article_count`, `focus_topic` and `generated_at`. Without `prompt` it summarizes the most recent articles; with `prompt` it first selects articles through semantic search. `count` is capped at 20, and the request has a 30 second timeout for the LLM. It returns 404 when no articles match and 503 when the summarizer (or, for topic summaries, the search store) could not be initialized.
 
 The search endpoint requires `q`; missing or invalid input returns 400. Embedding or search failures return 500, while an unavailable search store returns 503.
 
@@ -238,6 +241,7 @@ Example requests:
 ```bash
 curl 'http://localhost:8080/articles?count=5'
 curl 'http://localhost:8080/search?q=latest+world+news&limit=5'
+curl 'http://localhost:8080/summary?count=5'
 ```
 
 Open `http://localhost:8080/` for the web UI and `http://localhost:8080/docs/` for API documentation.

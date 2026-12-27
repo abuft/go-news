@@ -20,6 +20,7 @@ func TestSpecIsValidAndDocumentsEveryRoute(t *testing.T) {
 		"/articles",
 		"/articles/recent",
 		"/search",
+		"/summary",
 		"/docs/",
 		"/openapi.json",
 		"/openapi.yaml",
@@ -94,6 +95,40 @@ func TestSearchEndpointDocumentsQueryAndErrors(t *testing.T) {
 	}
 }
 
+func TestSummaryEndpointDocumentsParametersAndErrors(t *testing.T) {
+	doc := Doc()
+
+	summary := doc.Paths.Find("/summary")
+	if summary == nil || summary.Get == nil {
+		t.Fatal("GET /summary is not documented")
+	}
+
+	prompt := parameterByName(t, summary.Get, "prompt")
+	if prompt.In != "query" {
+		t.Errorf("prompt parameter location = %q, want %q", prompt.In, "query")
+	}
+	if prompt.Required {
+		t.Error("prompt parameter is required, want optional")
+	}
+
+	count := parameterByName(t, summary.Get, "count")
+	if count.Schema == nil || count.Schema.Value == nil {
+		t.Fatal("count parameter has no schema")
+	}
+	if got := fmt.Sprint(count.Schema.Value.Default); got != "10" {
+		t.Errorf("count default = %s, want 10", got)
+	}
+	if max := count.Schema.Value.Max; max == nil || *max != 20 {
+		t.Errorf("count maximum = %v, want 20", max)
+	}
+
+	for _, status := range []int{200, 404, 405, 500, 503} {
+		if summary.Get.Responses.Status(status) == nil {
+			t.Errorf("GET /summary does not document response %d", status)
+		}
+	}
+}
+
 func TestSchemasDescribeTheJSONPayloads(t *testing.T) {
 	doc := Doc()
 	if doc.Components == nil {
@@ -126,6 +161,20 @@ func TestSchemasDescribeTheJSONPayloads(t *testing.T) {
 	if score.Value.Type == nil || !score.Value.Type.Is("number") || score.Value.Format != "float" {
 		t.Errorf("SearchResult.Score type/format = %v/%q, want number/float",
 			score.Value.Type, score.Value.Format)
+	}
+
+	summary := doc.Components.Schemas["SummaryResponse"]
+	if summary == nil || summary.Value == nil {
+		t.Fatal("SummaryResponse schema is missing")
+	}
+
+	generatedAt := summary.Value.Properties["generated_at"]
+	if generatedAt == nil || generatedAt.Value == nil {
+		t.Fatal("SummaryResponse.generated_at is missing")
+	}
+	if generatedAt.Value.Type == nil || !generatedAt.Value.Type.Is("string") || generatedAt.Value.Format != "date-time" {
+		t.Errorf("SummaryResponse.generated_at type/format = %v/%q, want string/date-time",
+			generatedAt.Value.Type, generatedAt.Value.Format)
 	}
 }
 

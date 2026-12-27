@@ -28,21 +28,22 @@ RSS/Atom feeds
 The worker and the API run as two independent processes that share the same
 database file. Each process opens the database only for the duration of a single
 operation and closes it immediately afterwards (see
-[Storage and concurrency](#storage-and-concurrency)). Semantic search is
-optional and adds two services next to the database: Ollama embeds texts and
-Qdrant stores the vectors (see
+[Storage and concurrency](#storage-and-concurrency)). Semantic search and
+summaries are optional and add two services next to the database: Ollama embeds
+texts and generates summaries, and Qdrant stores the vectors (see
 [Local services](#local-services-ollama-and-qdrant)).
 
 ## Modules
 
-The repository is a Go workspace (see `go.work`) made up of four modules:
+The repository is a Go workspace (see `go.work`) made up of five modules:
 
 | Module | Path | Import path | Depends on | Purpose |
 |---|---|---|---|---|
 | `domain` | `domain/` | `github.com/abuft/go-news/domain` | – | Core entities and interfaces |
 | `storage` | `storage/` | `github.com/abuft/go-news/storage` | `domain`, bbolt, Qdrant client | Persistence and semantic search |
+| `summarizer` | `summarizer/` | `github.com/abuft/go-news/summarizer` | `domain`, langchaingo | LLM summaries via Ollama |
 | `worker` | `worker/` | `github.com/abuft/go-news/worker` | `domain`, `storage`, gofeed | Feed polling and ingestion |
-| `api` | `api/` | `github.com/abuft/go-news/api` | `domain`, `storage`, kin-openapi | HTTP/JSON read API |
+| `api` | `api/` | `github.com/abuft/go-news/api` | `domain`, `storage`, `summarizer`, kin-openapi | HTTP/JSON read API |
 
 ### `domain`
 
@@ -106,6 +107,23 @@ storage/
   `AddArticles` persists through the wrapped store first when it supports
   writes, and `Close` closes the wrapped store only when it owns a handle.
 
+### `summarizer`
+
+```text
+summarizer/
+└── summarizer.go  Summarizer – natural-language digests via an Ollama chat model
+```
+
+- `Summarizer` wraps a [langchaingo](https://github.com/tmc/langchaingo) Ollama
+  model (`llama3` at `http://localhost:11434` by default) and turns a list of
+  articles into a 2–3 paragraph digest.
+- `Summarize` builds a prompt from the article titles and descriptions. A focus
+  topic switches the prompt from a general news digest to topic-specific
+  instructions.
+- The API creates one `Summarizer` at startup; creating the client does not
+  contact Ollama, so a stopped service is only reported when `GET /summary` is
+  called.
+
 ### `worker`
 
 ```text
@@ -149,8 +167,9 @@ api/
 - Starts an HTTP server on `:8080` and wires a `storage.BoltReader` into the
   handlers; no database handle is held at startup.
 - Routes registered on a `http.ServeMux`: `GET /articles`,
-  `GET /articles/recent` and `GET /search` (the latter answers `503` when the
-  search store is unavailable), plus the web UI at `/`.
+  `GET /articles/recent`, `GET /search` and `GET /summary` (search and summaries
+  answer `503` when their Ollama/Qdrant configuration is unavailable), plus the
+  web UI at `/`.
 - The web UI lives in `api/web/static` and is embedded with `//go:embed`, so it
   is served by the API binary without extra files or a build step.
 - The OpenAPI document is served at `/openapi.json` and `/openapi.yaml`; `/docs/`
@@ -292,12 +311,12 @@ using your site's hostname.
 
 ## Local services (Ollama and Qdrant)
 
-Semantic search (`GET /search`) is the only feature that needs external
+Semantic search (`GET /search`) and summaries (`GET /summary`) need external
 services:
 
-- **Ollama** generates embeddings; the code calls its `/api/embeddings`
-  endpoint on port `11434` with the `nomic-embed-text` model (768-dimensional
-  vectors).
+- **Ollama** generates embeddings for search and chat completions for summaries;
+  the code calls its `/api/embeddings` and `/api/chat` endpoints on port `11434`
+  with the `nomic-embed-text` and `llama3` models.
 - **Qdrant** stores and searches the vectors; the code uses its gRPC endpoint on
   port `6334`. Qdrant's REST API and dashboard listen on `6333`.
 
@@ -309,7 +328,7 @@ Docker Compose and with rootless Podman.
 
 | Service | Used for | Container port | Host port (local override) |
 |---|---|---|---|
-| Ollama | Embeddings (`/api/embeddings`) | `11434` | `127.0.0.1:11434` |
+| Ollama | Embeddings (`/api/embeddings`) and summaries (`/api/chat`) | `11434` | `127.0.0.1:11434` |
 | Qdrant | gRPC vector store (collection `articles`) | `6334` | `127.0.0.1:6334` |
 | Qdrant | REST API and dashboard | `6333` | `127.0.0.1:6333` |
 
@@ -340,12 +359,14 @@ without the override, the next `up -d` recreates the containers to apply the
 published ports; the named volumes — including an already downloaded embedding
 model — are kept.
 
-After the first start, download the embedding model into the `ollama-data`
-volume. This works with or without the override:
+After the first start, download the models into the `ollama-data` volume. This
+works with or without the override:
 
 ```bash
 docker compose exec ollama ollama pull nomic-embed-text
+docker compose exec ollama ollama pull llama3
 # Podman: podman compose exec ollama ollama pull nomic-embed-text
+#         podman compose exec ollama ollama pull llama3
 ```
 
 With the ports published (the default with `docker compose up -d`), the HTTP
@@ -353,13 +374,16 @@ API is equivalent:
 
 ```bash
 curl http://localhost:11434/api/pull -d '{"model":"nomic-embed-text"}'
+curl http://localhost:11434/api/pull -d '{"model":"llama3"}'
 ```
 
 The worker and the API initialize semantic search only once at startup. If a
 service was unavailable at that moment, restart the process after the services
 are up, and run `make backfill` (or `go run ./worker/cmd/worker -backfill`) to
-index articles that were stored while search was disabled. Without working
-services the article endpoints keep serving; only `GET /search` answers `503`.
+index articles that were stored while search was disabled. Summaries are
+requested from Ollama on demand, so they only need the `llama3` model pulled.
+Without working services the article endpoints keep serving; `GET /search` and
+`GET /summary` answer `503` when they could not be initialized.
 
 ### Docker
 
@@ -431,12 +455,13 @@ Notes:
 - Do not run `sudo podman` — it uses a separate rootful storage and would pull
   the images again.
 
-### Verifying semantic search
+### Verifying search and summaries
 
 ```bash
 curl http://localhost:11434/api/tags    # nomic-embed-text should be listed
 curl http://localhost:6333/healthz      # "healthz check passed"
 curl 'http://localhost:8080/search?q=latest+world+news&limit=5'
+curl 'http://localhost:8080/summary?count=5'
 ```
 
 The first search can take a few seconds while Ollama loads the model. With the
@@ -487,6 +512,33 @@ Responses:
 | `400` | Missing `q` or invalid `limit` |
 | `500` | Embedding or Qdrant search failed |
 | `503` | Search store unavailable (Qdrant could not be reached at startup) |
+
+### `GET /summary`
+
+Generates a natural-language digest of the selected articles with the local
+Ollama chat model (`llama3`). Without `prompt` the most recent articles are
+summarized; with `prompt` the articles are first selected by semantic search.
+The request runs for up to 30 seconds to give the model time to answer.
+
+| Query parameter | Type | Default | Description |
+|---|---|---|---|
+| `prompt` | string | – | Topic to focus the summary on; articles are selected by semantic search |
+| `count` | integer 1–20 | `10` | Number of articles to summarize; invalid or larger values fall back to 10 |
+
+Responses:
+
+| Status | Meaning |
+|---|---|
+| `200` | JSON `{"summary": "...", "article_count": 10, "focus_topic": "...", "generated_at": "..."}` |
+| `404` | No articles matched the request |
+| `405` | HTTP method other than `GET` |
+| `500` | Loading/searching the articles or generating the summary failed |
+| `503` | Summarizer unavailable at startup, or `prompt` used while the search store is unavailable |
+
+```bash
+curl 'http://localhost:8080/summary?count=5'
+curl 'http://localhost:8080/summary?prompt=football&count=5'
+```
 
 ### Web UI
 
@@ -539,6 +591,8 @@ Nothing is read from environment variables yet:
 | Backfill | `-backfill` flag (index stored articles and exit) | `worker/cmd/worker/main.go` |
 | Database lock timeout | 5 seconds | `storage/store.go` (`openTimeout`) |
 | Ollama endpoint and model | `http://localhost:11434`, `nomic-embed-text` | `storage/ollama_embedder.go` |
+| Ollama chat model for summaries | `http://localhost:11434`, `llama3` | `summarizer/summarizer.go` |
+| Summary timeout | 30 seconds | `api/internal/handlers/summary_handler.go` |
 | Qdrant endpoint and collection | `localhost:6334`, `articles` | `storage/qdrant_client.go` |
 | Vector dimensions | `768` | `storage/qdrant_client.go` (`vectorDimension`) |
 

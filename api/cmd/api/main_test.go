@@ -47,7 +47,7 @@ func serve(t *testing.T, method, target string, searchable domain.Searchable) *h
 
 	reader := stubReader{articles: []*domain.Article{{ID: "article-1", Title: "First"}}}
 	rec := httptest.NewRecorder()
-	newMux(reader, searchable).ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+	newMux(reader, searchable, nil).ServeHTTP(rec, httptest.NewRequest(method, target, nil))
 
 	return rec
 }
@@ -162,6 +162,19 @@ func TestMuxSearch(t *testing.T) {
 	}
 }
 
+func TestMuxSummaryUnavailable(t *testing.T) {
+	// newMux is called with a nil summarizer by serve, so the route must
+	// answer 503 instead of panicking or falling through to the web UI.
+	rec := serve(t, http.MethodGet, "/summary", nil)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "summarization is unavailable") {
+		t.Errorf("body = %q, want it to mention that summarization is unavailable", body)
+	}
+}
+
 func TestMuxMethodNotAllowed(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -169,6 +182,7 @@ func TestMuxMethodNotAllowed(t *testing.T) {
 		target string
 	}{
 		{name: "search", method: http.MethodPost, target: "/search?q=first"},
+		{name: "summary", method: http.MethodPost, target: "/summary"},
 		{name: "openapi json", method: http.MethodPost, target: "/openapi.json"},
 		{name: "openapi yaml", method: http.MethodPost, target: "/openapi.yaml"},
 	}
