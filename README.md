@@ -115,7 +115,7 @@ summarizer/
 ```
 
 - `Summarizer` wraps a [langchaingo](https://github.com/tmc/langchaingo) Ollama
-  model (`llama3` at `http://localhost:11434` by default) and turns a list of
+  model (`llama3.2:1b` at `http://localhost:11434` by default) and turns a list of
   articles into a 2–3 paragraph digest.
 - `Summarize` builds a prompt from the article titles and descriptions. A focus
   topic switches the prompt from a general news digest to topic-specific
@@ -316,7 +316,7 @@ services:
 
 - **Ollama** generates embeddings for search and chat completions for summaries;
   the code calls its `/api/embeddings` and `/api/chat` endpoints on port `11434`
-  with the `nomic-embed-text` and `llama3` models.
+  with the `nomic-embed-text` and `llama3.2:1b` models.
 - **Qdrant** stores and searches the vectors; the code uses its gRPC endpoint on
   port `6334`. Qdrant's REST API and dashboard listen on `6333`.
 
@@ -364,9 +364,9 @@ works with or without the override:
 
 ```bash
 docker compose exec ollama ollama pull nomic-embed-text
-docker compose exec ollama ollama pull llama3
+docker compose exec ollama ollama pull llama3.2:1b
 # Podman: podman compose exec ollama ollama pull nomic-embed-text
-#         podman compose exec ollama ollama pull llama3
+#         podman compose exec ollama ollama pull llama3.2:1b
 ```
 
 With the ports published (the default with `docker compose up -d`), the HTTP
@@ -374,14 +374,14 @@ API is equivalent:
 
 ```bash
 curl http://localhost:11434/api/pull -d '{"model":"nomic-embed-text"}'
-curl http://localhost:11434/api/pull -d '{"model":"llama3"}'
+curl http://localhost:11434/api/pull -d '{"model":"llama3.2:1b"}'
 ```
 
 The worker and the API initialize semantic search only once at startup. If a
 service was unavailable at that moment, restart the process after the services
 are up, and run `make backfill` (or `go run ./worker/cmd/worker -backfill`) to
 index articles that were stored while search was disabled. Summaries are
-requested from Ollama on demand, so they only need the `llama3` model pulled.
+requested from Ollama on demand, so they only need the `llama3.2:1b` model pulled.
 Without working services the article endpoints keep serving; `GET /search` and
 `GET /summary` answer `503` when they could not be initialized.
 
@@ -516,9 +516,10 @@ Responses:
 ### `GET /summary`
 
 Generates a natural-language digest of the selected articles with the local
-Ollama chat model (`llama3`). Without `prompt` the most recent articles are
+Ollama chat model (`llama3.2:1b`). Without `prompt` the most recent articles are
 summarized; with `prompt` the articles are first selected by semantic search.
-The request runs for up to 30 seconds to give the model time to answer.
+The request runs for up to 5 minutes, because CPU-only inference can be slow; a
+request that exceeds the budget answers `504` rather than an empty summary.
 
 | Query parameter | Type | Default | Description |
 |---|---|---|---|
@@ -533,7 +534,9 @@ Responses:
 | `404` | No articles matched the request |
 | `405` | HTTP method other than `GET` |
 | `500` | Loading/searching the articles or generating the summary failed |
+| `502` | The model finished without producing any summary text |
 | `503` | Summarizer unavailable at startup, or `prompt` used while the search store is unavailable |
+| `504` | The model did not finish within the 5 minute budget |
 
 ```bash
 curl 'http://localhost:8080/summary?count=5'
@@ -543,10 +546,15 @@ curl 'http://localhost:8080/summary?prompt=football&count=5'
 ### Web UI
 
 `GET /` serves the embedded single-page UI (`api/web/static`). Choose one of
-the three endpoints from the dropdown; the parameter fields adapt to the
-selection (`count`, `limit` or `q` + `limit`). The page shows the exact request
-URL, the HTTP status, the number of results and the raw JSON. It uses relative
-URLs so it works at the origin root or behind a path-prefix reverse proxy.
+the four endpoints from the dropdown; the parameter fields adapt to the
+selection (`count`, `limit`, `q` + `limit`, or an optional `prompt` + `count`).
+Summaries are rendered as paragraphs with their metadata; the other endpoints
+render article cards. The page shows the exact request URL, the HTTP status and
+the raw JSON. It uses relative URLs so it works at the origin root or behind a
+path-prefix reverse proxy.
+
+Summaries run the local LLM, so the page waits up to 5 minutes for that
+endpoint (other endpoints use 35 seconds).
 
 ### Documentation endpoints
 
@@ -591,8 +599,8 @@ Nothing is read from environment variables yet:
 | Backfill | `-backfill` flag (index stored articles and exit) | `worker/cmd/worker/main.go` |
 | Database lock timeout | 5 seconds | `storage/store.go` (`openTimeout`) |
 | Ollama endpoint and model | `http://localhost:11434`, `nomic-embed-text` | `storage/ollama_embedder.go` |
-| Ollama chat model for summaries | `http://localhost:11434`, `llama3` | `summarizer/summarizer.go` |
-| Summary timeout | 30 seconds | `api/internal/handlers/summary_handler.go` |
+| Ollama chat model for summaries | `http://localhost:11434`, `llama3.2:1b` | `summarizer/summarizer.go` |
+| Summary timeout | 5 minutes | `api/internal/handlers/summary_handler.go` |
 | Qdrant endpoint and collection | `localhost:6334`, `articles` | `storage/qdrant_client.go` |
 | Vector dimensions | `768` | `storage/qdrant_client.go` (`vectorDimension`) |
 

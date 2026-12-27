@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -11,6 +13,11 @@ import (
 	"github.com/abuft/go-news/domain"
 	"github.com/abuft/go-news/summarizer"
 )
+
+// summaryTimeout is how long the LLM may take to answer. Local CPU-only
+// inference of a few hundred tokens can take several minutes, so the budget is
+// deliberately generous.
+const summaryTimeout = 5 * time.Minute
 
 type SummaryHandlers struct {
 	// articles supplies the most recent articles summarized when the request
@@ -23,6 +30,8 @@ type SummaryHandlers struct {
 	// summarizer generates the summary. It is nil when the LLM could not be
 	// initialized.
 	summarizer *summarizer.Summarizer
+	// timeout bounds a single summarization request.
+	timeout time.Duration
 }
 
 // NewSummaryHandlers returns SummaryHandlers that read articles from articles.
@@ -34,6 +43,7 @@ func NewSummaryHandlers(articles domain.ArticleReader, searcher domain.Searchabl
 		articles:   articles,
 		searcher:   searcher,
 		summarizer: summarizer,
+		timeout:    summaryTimeout,
 	}
 }
 
@@ -71,8 +81,9 @@ func (sh *SummaryHandlers) HandleSummary(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// 30 seconds gives the LLM enough time on CPU hardware
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	// The budget is generous because local CPU-only inference is slow; when it
+	// is exhausted the request is reported as 504 instead of an empty summary.
+	ctx, cancel := context.WithTimeout(r.Context(), sh.timeout)
 	defer cancel()
 
 	var articles []*domain.Article
@@ -113,14 +124,23 @@ func (sh *SummaryHandlers) HandleSummary(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	summarizeStart := time.Now()
 	summary, err := sh.summarizer.Summarize(ctx, articles, prompt)
 	if err != nil {
 		log.Printf("Error summarizing articles: %v", err)
-		http.Error(w, "Failed to summarize articles: "+err.Error(), http.StatusInternalServerError)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			http.Error(w, fmt.Sprintf("Summarization timed out after %s, the model may need more time on this hardware", sh.timeout),
+				http.StatusGatewayTimeout)
+		case errors.Is(err, summarizer.ErrEmptySummary):
+			http.Error(w, "Summarization model returned an empty response", http.StatusBadGateway)
+		default:
+			http.Error(w, "Failed to summarize articles: "+err.Error(), http.StatusInternalServerError)
+		}
 		return
 	}
 
-	log.Printf("summary: %d articles, topic=%q", len(articles), prompt)
+	log.Printf("summary: %d articles, topic=%q, generated in %s", len(articles), prompt, time.Since(summarizeStart))
 
 	w.Header().Set("Content-Type", "application/json")
 	response := SummaryResponse{

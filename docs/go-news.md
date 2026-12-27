@@ -151,7 +151,7 @@ The API entry point is [`api/cmd/api/main.go`](/home/ft/go/src/go-news/api/cmd/a
 | `GET /articles` | Returns recent articles; `count` controls the limit, default 10 |
 | `GET /articles/recent` | Same behavior; uses `limit`, while also accepting `count` |
 | `GET /search?q=...&limit=10` | Returns semantic matches from Ollama and Qdrant |
-| `GET /summary?prompt=...&count=10` | Summarizes recent (or topic-selected) articles with Ollama (`llama3`) |
+| `GET /summary?prompt=...&count=10` | Summarizes recent (or topic-selected) articles with Ollama (`llama3.2:1b`) |
 | `GET /openapi.json` | Returns the embedded OpenAPI 3.0 document as JSON |
 | `GET /openapi.yaml` | Returns the embedded OpenAPI document as YAML |
 | `GET /docs/` | Returns a human-readable HTML API overview |
@@ -159,7 +159,7 @@ The API entry point is [`api/cmd/api/main.go`](/home/ft/go/src/go-news/api/cmd/a
 
 For article endpoints, missing or invalid positive limits use the default of 10. Invalid non-GET methods return 405. Storage failures return 500.
 
-`GET /summary` returns a JSON object with `summary`, `article_count`, `focus_topic` and `generated_at`. Without `prompt` it summarizes the most recent articles; with `prompt` it first selects articles through semantic search. `count` is capped at 20, and the request has a 30 second timeout for the LLM. It returns 404 when no articles match and 503 when the summarizer (or, for topic summaries, the search store) could not be initialized.
+`GET /summary` returns a JSON object with `summary`, `article_count`, `focus_topic` and `generated_at`. Without `prompt` it summarizes the most recent articles; with `prompt` it first selects articles through semantic search. `count` is capped at 20, and the request has a 5 minute timeout for the LLM (CPU-only inference can be slow). It returns 404 when no articles match, 502 when the model returns no text, 503 when the summarizer (or, for topic summaries, the search store) could not be initialized, and 504 when the model does not finish in time.
 
 The search endpoint requires `q`; missing or invalid input returns 400. Embedding or search failures return 500, while an unavailable search store returns 503.
 

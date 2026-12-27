@@ -122,7 +122,7 @@ func TestSummaryEndpointDocumentsParametersAndErrors(t *testing.T) {
 		t.Errorf("count maximum = %v, want 20", max)
 	}
 
-	for _, status := range []int{200, 404, 405, 500, 503} {
+	for _, status := range []int{200, 404, 405, 500, 502, 503, 504} {
 		if summary.Get.Responses.Status(status) == nil {
 			t.Errorf("GET /summary does not document response %d", status)
 		}

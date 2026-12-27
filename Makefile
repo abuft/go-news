@@ -4,7 +4,7 @@
 # resolve ./articles.db relative to the working directory.
 
 GO ?= go
-MODULES ?= domain storage api worker
+MODULES ?= domain storage summarizer api worker
 BIN_DIR ?= bin
 
 .DEFAULT_GOAL := help

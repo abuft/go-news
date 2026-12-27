@@ -111,13 +111,14 @@ paths:
       summary: Summarize recent articles or a topic
       description: |
         Generates a natural-language digest of up to `count` articles with the
-        local Ollama model (`llama3` by default). Without `prompt` the most
+        local Ollama model (`llama3.2:1b` by default). Without `prompt` the most
         recent stored articles are summarized. With `prompt` the articles are
         first selected by semantic search, so `/summary` also answers `503`
         when the search store is unavailable.
 
-        The request runs for up to 30 seconds to give the model time to answer
-        on CPU hardware.
+        The request runs for up to 5 minutes: CPU-only inference can be slow,
+        and a request that exceeds the budget is reported as `504` instead of
+        an empty summary.
       parameters:
         - $ref: '#/components/parameters/Prompt'
         - $ref: '#/components/parameters/SummaryCount'
@@ -134,8 +135,12 @@ paths:
           $ref: '#/components/responses/MethodNotAllowed'
         '500':
           $ref: '#/components/responses/SummaryError'
+        '502':
+          $ref: '#/components/responses/SummaryEmpty'
         '503':
           $ref: '#/components/responses/SummaryUnavailable'
+        '504':
+          $ref: '#/components/responses/SummaryTimeout'
   /openapi.json:
     get:
       tags: [Documentation]
@@ -178,7 +183,7 @@ paths:
       tags: [Documentation]
       operationId: getExplorer
       summary: Interactive web UI
-      description: Single-page explorer for the three API endpoints.
+      description: Single-page explorer for the article, search and summary endpoints.
       responses:
         '200':
           description: HTML explorer page.
@@ -296,6 +301,23 @@ components:
           schema:
             type: string
           example: "summarization is unavailable\n"
+    SummaryEmpty:
+      description: |
+        The model finished without producing any summary text.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "Summarization model returned an empty response\n"
+    SummaryTimeout:
+      description: |
+        The model did not finish within the 5 minute budget. Local CPU-only
+        inference can be slow; try a smaller `count`.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "Summarization timed out after 5m0s, the model may need more time on this hardware\n"
   schemas:
     Article:
       type: object
