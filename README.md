@@ -128,6 +128,29 @@ summarizer/
   contact Ollama, so a stopped service is only reported when `GET /summary` is
   called.
 
+#### Choosing a summary model
+
+The model is a constant, not an environment variable: pull the tag into the
+Ollama instance, change `DefaultConfig()` in `summarizer/summarizer.go`, and
+restart the API. Any instruction-tuned Ollama chat model works; the default
+`llama3.2:1b` is chosen so a digest finishes in well under a minute on
+CPU-only hardware.
+
+| Model | Download | Notes |
+|---|---|---|
+| `llama3.2:1b` | 1.3 GB | Default; 8-bit quantization, the best quality of the 1B tags |
+| `llama3.2:1b-instruct-q4_K_M` | 808 MB | About 40% smaller and noticeably faster on CPU, with a small quality trade-off |
+| `llama3.2:1b-instruct-q4_0` | 771 MB | Smallest 1B option, for very slow machines |
+| `llama3.2:3b` | 2.0 GB | Better prose, but roughly 2–3× slower than the 1B model on CPU |
+
+All of these fit comfortably in 4 GB of VRAM, so with a GPU the limit is driver
+and model support rather than memory. Without GPU acceleration — the common
+case — the smaller quantizations are the main lever for summary latency; the
+requested `count` and the length of the article texts matter too. Embeddings
+are separate: search always uses `nomic-embed-text` (see
+[`storage`](#storage)), so changing the chat model does not require
+re-indexing.
+
 ### `worker`
 
 ```text
@@ -320,7 +343,9 @@ services:
 
 - **Ollama** generates embeddings for search and chat completions for summaries;
   the code calls its `/api/embeddings` and `/api/chat` endpoints on port `11434`
-  with the `nomic-embed-text` and `llama3.2:1b` models.
+  with the `nomic-embed-text` embedding model and a chat model (default
+  `llama3.2:1b`, see
+  [Choosing a summary model](#choosing-a-summary-model)).
 - **Qdrant** stores and searches the vectors; the code uses its gRPC endpoint on
   port `6334`. Qdrant's REST API and dashboard listen on `6333`.
 
@@ -369,8 +394,11 @@ works with or without the override:
 ```bash
 docker compose exec ollama ollama pull nomic-embed-text
 docker compose exec ollama ollama pull llama3.2:1b
+# Optional CPU-friendly variant (see Choosing a summary model):
+docker compose exec ollama ollama pull llama3.2:1b-instruct-q4_K_M
 # Podman: podman compose exec ollama ollama pull nomic-embed-text
 #         podman compose exec ollama ollama pull llama3.2:1b
+#         podman compose exec ollama ollama pull llama3.2:1b-instruct-q4_K_M
 ```
 
 With the ports published (the default with `docker compose up -d`), the HTTP
@@ -379,13 +407,16 @@ API is equivalent:
 ```bash
 curl http://localhost:11434/api/pull -d '{"model":"nomic-embed-text"}'
 curl http://localhost:11434/api/pull -d '{"model":"llama3.2:1b"}'
+# Optional CPU-friendly variant:
+curl http://localhost:11434/api/pull -d '{"model":"llama3.2:1b-instruct-q4_K_M"}'
 ```
 
 The worker and the API initialize semantic search only once at startup. If a
 service was unavailable at that moment, restart the process after the services
 are up, and run `make backfill` (or `go run ./worker/cmd/worker -backfill`) to
 index articles that were stored while search was disabled. Summaries are
-requested from Ollama on demand, so they only need the `llama3.2:1b` model pulled.
+requested from Ollama on demand, so only the summary model named in
+`DefaultConfig()` (`llama3.2:1b` by default) needs to be pulled.
 Without working services the article endpoints keep serving; `GET /search` and
 `GET /summary` answer `503` when they could not be initialized.
 
@@ -520,8 +551,10 @@ Responses:
 ### `GET /summary`
 
 Generates a natural-language digest of the selected articles with the local
-Ollama chat model (`llama3.2:1b`). Without `prompt` the most recent articles are
-summarized; with `prompt` the articles are first selected by semantic search.
+Ollama chat model (`llama3.2:1b` by default, see
+[Choosing a summary model](#choosing-a-summary-model)). Without `prompt` the
+most recent articles are summarized; with `prompt` the articles are first
+selected by semantic search.
 The request runs for up to 5 minutes, because CPU-only inference can be slow; a
 request that exceeds the budget answers `504` rather than an empty summary.
 
@@ -603,7 +636,7 @@ Nothing is read from environment variables yet:
 | Backfill | `-backfill` flag (index stored articles and exit) | `worker/cmd/worker/main.go` |
 | Database lock timeout | 5 seconds | `storage/store.go` (`openTimeout`) |
 | Ollama endpoint and model | `http://localhost:11434`, `nomic-embed-text` | `storage/ollama_embedder.go` |
-| Ollama chat model for summaries | `http://localhost:11434`, `llama3.2:1b` | `summarizer/summarizer.go` |
+| Ollama chat model for summaries | `http://localhost:11434`, `llama3.2:1b` (see [model choices](#choosing-a-summary-model)) | `summarizer/summarizer.go` |
 | Summary timeout | 5 minutes | `api/internal/handlers/summary_handler.go` |
 | Qdrant endpoint and collection | `localhost:6334`, `articles` | `storage/qdrant_client.go` |
 | Vector dimensions | `768` | `storage/qdrant_client.go` (`vectorDimension`) |
