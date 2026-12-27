@@ -276,6 +276,15 @@ button:disabled {
   overflow: hidden;
 }
 
+.summary-text {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+}
+
+.summary-text:last-child {
+  margin-bottom: 0;
+}
+
 .article-id {
   margin: 0;
   overflow: hidden;

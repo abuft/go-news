@@ -10,7 +10,8 @@
   <header class="page-header">
     <h1>go-news explorer</h1>
     <p class="subtitle">
-      Query the local go-news API: list stored articles or run a semantic search.
+      Query the local go-news API: list stored articles, run a semantic search,
+      or generate a summary of recent news.
     </p>
   </header>
 
@@ -25,13 +26,14 @@
             <option value="/articles">Recent articles — GET /articles</option>
             <option value="/articles/recent">Recent articles (recent route) — GET /articles/recent</option>
             <option value="/search">Semantic search — GET /search</option>
+            <option value="/summary">Summary — GET /summary</option>
           </select>
         </div>
 
         <div class="field" id="query-field" hidden>
-          <label for="query">Search query <span class="required" aria-hidden="true">*</span></label>
+          <label for="query"><span id="query-label">Search query</span> <span class="required" id="query-required" aria-hidden="true">*</span></label>
           <input id="query" type="text" placeholder="e.g. football championship" autocomplete="off">
-          <p class="hint">Sent as the <code>q</code> parameter.</p>
+          <p class="hint" id="query-hint">Sent as the <code>q</code> parameter.</p>
         </div>
 
         <div class="field">
@@ -67,7 +69,8 @@
     <p>
       Endpoints: <code>GET /articles?count=N</code>,
       <code>GET /articles/recent?limit=N</code>,
-      <code>GET /search?q=…&amp;limit=N</code>
+      <code>GET /search?q=…&amp;limit=N</code>,
+      <code>GET /summary?prompt=…&amp;count=N</code>
     </p>
     <p>
       API docs: <a href="docs/">docs/</a> ·

@@ -46,6 +46,17 @@ func TestIndexReferencesAssets(t *testing.T) {
 	}
 }
 
+func TestIndexOffersSummaryEndpoint(t *testing.T) {
+	index, err := fs.ReadFile(FS(), "index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+
+	if !strings.Contains(string(index), `value="/summary"`) {
+		t.Error("index.html does not offer the /summary endpoint")
+	}
+}
+
 func TestDocsPageReferencesAssets(t *testing.T) {
 	index, err := fs.ReadFile(FS(), "docs/index.html")
 	if err != nil {

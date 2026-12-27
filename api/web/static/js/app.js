@@ -1,34 +1,60 @@
 "use strict";
 
-// Configuration for the three API endpoints exposed by the server.
+// Configuration for the API endpoints exposed by the server.
+//
+// kind selects how a successful response is rendered: "articles" renders a
+// list of articles, "search" expects {Article, Score} pairs, and "summary"
+// renders the digest object returned by GET /summary.
 const ENDPOINTS = {
   "/articles": {
-    search: false,
+    kind: "articles",
     limitParam: "count",
     limitLabel: "Count",
     limitHint: "Number of articles to return (default 10).",
   },
   "/articles/recent": {
-    search: false,
+    kind: "articles",
     limitParam: "limit",
     limitLabel: "Limit",
     limitHint: "Number of recent articles to return (default 10).",
   },
   "/search": {
-    search: true,
+    kind: "search",
+    queryParam: "q",
+    queryLabel: "Search query",
+    queryPlaceholder: "e.g. football championship",
+    queryHint: "Sent as the q parameter.",
+    queryRequired: true,
     limitParam: "limit",
     limitLabel: "Limit",
     limitHint: "Maximum number of matches to return (default 10).",
   },
+  "/summary": {
+    kind: "summary",
+    queryParam: "prompt",
+    queryLabel: "Focus topic (optional)",
+    queryPlaceholder: "e.g. football",
+    queryHint: "Sent as the prompt parameter. Leave empty to summarize the most recent articles.",
+    queryRequired: false,
+    limitParam: "count",
+    limitLabel: "Count",
+    limitHint: "Number of articles to summarize (default 10, max 20).",
+    limitMax: 20,
+    // Summaries run the local LLM and can take a minute or more on CPU.
+    timeoutMs: 300000,
+  },
 };
 
 const STORAGE_KEY = "go-news-explorer";
-const REQUEST_TIMEOUT_MS = 35000;
+const DEFAULT_TIMEOUT_MS = 35000;
 
 const form = document.getElementById("request-form");
 const endpointSelect = document.getElementById("endpoint");
 const queryField = document.getElementById("query-field");
 const queryInput = document.getElementById("query");
+const queryLabel = document.getElementById("query-label");
+const queryHint = document.getElementById("query-hint");
+const queryRequiredMarker = document.getElementById("query-required");
 const limitInput = document.getElementById("limit");
 const limitLabel = document.getElementById("limit-label");
 const limitHint = document.getElementById("limit-hint");
@@ -67,9 +93,9 @@ function buildRequest() {
   const path = new URL(endpoint.slice(1), document.baseURI).pathname;
   const params = new URLSearchParams();
 
-  if (config.search) {
+  if (config.queryParam) {
     const query = queryInput.value.trim();
-    if (query !== "") params.set("q", query);
+    if (query !== "") params.set(config.queryParam, query);
   }
 
   const limit = sanitizeLimit(limitInput.value);
@@ -86,8 +112,15 @@ function updatePreview() {
 function syncEndpointFields() {
   const config = ENDPOINTS[currentEndpoint()];
 
-  queryField.hidden = !config.search;
-  queryInput.required = config.search;
+  const hasQuery = Boolean(config.queryParam);
+  queryField.hidden = !hasQuery;
+  queryInput.required = Boolean(config.queryRequired);
+  queryInput.placeholder = config.queryPlaceholder || "";
+  queryLabel.textContent = config.queryLabel || "Query";
+  queryHint.textContent = config.queryHint || "";
+  queryRequiredMarker.hidden = !config.queryRequired;
+
+  limitInput.max = config.limitMax ? String(config.limitMax) : "";
   limitLabel.textContent = config.limitLabel;
   limitHint.textContent = config.limitHint;
 
@@ -203,6 +236,60 @@ function renderResults(items, isSearch) {
   return cards.length;
 }
 
+// renderSummary renders the digest object returned by GET /summary. It returns
+// false when the payload does not contain a summary.
+function renderSummary(data) {
+  resultsEl.replaceChildren();
+
+  if (!data || typeof data.summary !== "string" || data.summary.trim() === "") {
+    resultsEl.append(el("div", "notice error", "The response did not contain a summary."));
+    return false;
+  }
+
+  const card = el("article", "card");
+
+  const header = el("div", "card-header");
+  header.append(el("h3", "card-title", "Summary"));
+  if (Number.isInteger(data.article_count)) {
+    const noun = data.article_count === 1 ? "article" : "articles";
+    const badge = el("span", "score", `${data.article_count} ${noun}`);
+    badge.title = "Articles summarized";
+    header.append(badge);
+  }
+  card.append(header);
+
+  const meta = [];
+  if (Number.isInteger(data.article_count)) {
+    meta.push(`${data.article_count} ${data.article_count === 1 ? "article" : "articles"}`);
+  }
+  if (data.focus_topic) meta.push(`topic: ${data.focus_topic}`);
+  if (data.generated_at) meta.push(`generated ${formatDate(data.generated_at)}`);
+  if (meta.length > 0) card.append(el("p", "meta", meta.join(" · ")));
+
+  // The model separates paragraphs with blank lines; single newlines inside a
+  // paragraph are preserved by the .summary-text white-space rule.
+  for (const paragraph of data.summary.split(/\n\s*\n/)) {
+    const text = paragraph.trim();
+    if (text !== "") card.append(el("p", "summary-text", text));
+  }
+
+  resultsEl.append(card);
+  return true;
+}
+
+// showSummaryResponse renders a /summary payload and updates the status line.
+function showSummaryResponse(response, data) {
+  if (!renderSummary(data)) {
+    setStatus(`${response.status} ${response.statusText} · unexpected response body`, "error");
+  } else {
+    const count = Number.isInteger(data.article_count) ? data.article_count : 0;
+    const label = count === 1 ? "article" : "articles";
+    setStatus(`${response.status} ${response.statusText} · summary of ${count} ${label}`, "ok");
+  }
+
+  showRaw(data);
+}
+
 function showRaw(data) {
   if (data === null || data === undefined) {
     rawContainer.hidden = true;
@@ -230,7 +317,7 @@ async function runRequest(event) {
 
   const config = ENDPOINTS[currentEndpoint()];
 
-  if (config.search && queryInput.value.trim() === "") {
+  if (config.queryRequired && queryInput.value.trim() === "") {
     setStatus("Enter a search query first.", "error");
     queryInput.focus();
     return;
@@ -240,13 +327,17 @@ async function runRequest(event) {
   if (pendingController !== null) pendingController.abort();
   const controller = new AbortController();
   pendingController = controller;
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutMs = config.timeoutMs || DEFAULT_TIMEOUT_MS;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   const url = buildRequest();
   resultsEl.replaceChildren();
   rawContainer.hidden = true;
   setLoading(true);
-  setStatus(`Loading ${url} …`, "loading");
+  setStatus(
+    config.kind === "summary" ? `Generating summary via ${url} …` : `Loading ${url} …`,
+    "loading"
+  );
 
   try {
     const response = await fetch(url, {
@@ -267,8 +358,13 @@ async function runRequest(event) {
       return;
     }
 
+    if (config.kind === "summary") {
+      showSummaryResponse(response, data);
+      return;
+    }
+
     const items = Array.isArray(data) ? data : [];
-    const shown = renderResults(items, config.search);
+    const shown = renderResults(items, config.kind === "search");
     const label = shown === 1 ? "result" : "results";
     setStatus(`${response.status} ${response.statusText} · ${shown} ${label}`, "ok");
     showRaw(data);
@@ -277,7 +373,7 @@ async function runRequest(event) {
     if (pendingController !== controller) return;
 
     if (error.name === "AbortError") {
-      showError("Request timed out", `No response within ${REQUEST_TIMEOUT_MS / 1000} seconds.`);
+      showError("Request timed out", `No response within ${timeoutMs / 1000} seconds.`);
     } else {
       showError("Network error", String(error.message || error));
     }
