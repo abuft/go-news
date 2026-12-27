@@ -5,6 +5,10 @@ fetches RSS/Atom feeds and stores their articles in a local
 [bbolt](https://github.com/etcd-io/bbolt) database; an **API** server exposes the
 stored articles as JSON over HTTP.
 
+go-news is highly inspired by the [*Go in Action*](https://www.manning.com/books/go-in-action)
+book from [Manning](https://www.manning.com) and its companion code at
+[holmes89/go-in-action-code](https://github.com/holmes89/go-in-action-code).
+
 ## Architecture
 
 ```
