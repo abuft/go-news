@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 type OllamaEmbedder struct {
@@ -19,6 +20,7 @@ func NewOllamaEmbedder(baseURL, model string) *OllamaEmbedder {
 	if baseURL == "" {
 		baseURL = "http://localhost:11434"
 	}
+	baseURL = strings.TrimRight(baseURL, "/")
 	if model == "" {
 		model = "nomic-embed-text"
 	}

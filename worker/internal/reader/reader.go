@@ -4,6 +4,9 @@ package reader
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
 
 	"github.com/abuft/go-news/domain"
 	"github.com/holmes89/gofeed"
@@ -41,8 +44,24 @@ func (r *RSSReader) FetchFeed(ctx context.Context, url string) (*domain.Feed, er
 
 	// Convert every feed item into a domain article.
 	for _, item := range feed.Items {
+		id := strings.TrimSpace(item.GUID)
+		if id == "" {
+			id = strings.TrimSpace(item.Link)
+		}
+		if id == "" {
+			// Some feeds omit both GUID and link. Derive a stable ID from the
+			// item content so it can still be stored and indexed idempotently.
+			published := ""
+			if item.PublishedParsed != nil {
+				published = item.PublishedParsed.UTC().Format("2006-01-02T15:04:05Z")
+			}
+			sum := sha256.Sum256([]byte(feed.Link + "\n" + item.Title + "\n" +
+				item.Description + "\n" + published))
+			id = fmt.Sprintf("generated:%x", sum[:16])
+		}
+
 		article := &domain.Article{
-			ID:          item.GUID,
+			ID:          id,
 			Title:       item.Title,
 			Description: item.Description,
 			Link:        item.Link,

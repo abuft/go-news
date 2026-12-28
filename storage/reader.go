@@ -29,6 +29,9 @@ func NewBoltReader(dbPath string) *BoltReader {
 // GetRecent returns up to n articles sorted by publication date, newest first.
 // The database is opened for the duration of the read only.
 func (r *BoltReader) GetRecent(n int) ([]*domain.Article, error) {
+	if n <= 0 {
+		return []*domain.Article{}, nil
+	}
 	store, err := NewBoltStore(r.dbPath, true)
 	if err != nil {
 		return nil, err

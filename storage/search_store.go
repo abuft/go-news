@@ -72,6 +72,14 @@ func (ss *SearchStore) IndexArticles(ctx context.Context, articles []*domain.Art
 	indexed := 0
 
 	for _, article := range articles {
+		if article == nil {
+			log.Printf("failed to index article: article is nil")
+			continue
+		}
+		if article.ID == "" {
+			log.Printf("failed to index article %q: article ID is empty", article.Title)
+			continue
+		}
 		if err := ss.embedAndStore(ctx, article); err != nil {
 			log.Printf("failed to embed and store article %s: %v", article.ID, err)
 			continue

@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/abuft/go-news/api/internal/handlers"
 	"github.com/abuft/go-news/api/openapi"
@@ -55,7 +56,12 @@ func main() {
 	mux := newMux(reader, searchable, articleSummarizer)
 
 	log.Printf("Starting API server on %s", listenAddr)
-	if err := http.ListenAndServe(listenAddr, mux); err != nil {
+	server := &http.Server{
+		Addr:              listenAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -88,6 +88,16 @@ func (s *BoltStore) AddArticles(ctx context.Context, articles []*domain.Article)
 
 		// JSON-encode each article and store it under its ID.
 		for _, article := range articles {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if article == nil {
+				return fmt.Errorf("cannot store a nil article")
+			}
+			if article.ID == "" {
+				return fmt.Errorf("cannot store article with an empty ID")
+			}
+
 			data, err := json.Marshal(article)
 			if err != nil {
 				return fmt.Errorf("failed to marshal article %s: %w",
@@ -108,6 +118,9 @@ func (s *BoltStore) AddArticles(ctx context.Context, articles []*domain.Article)
 // Articles without a publication date are returned at the end.
 func (s *BoltStore) GetRecent(n int) ([]*domain.Article, error) {
 	var articles []*domain.Article
+	if n <= 0 {
+		return articles, nil
+	}
 
 	// Read and decode every article in a single read-only transaction.
 	err := s.db.View(func(tx *bbolt.Tx) error {

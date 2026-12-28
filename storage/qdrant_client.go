@@ -93,6 +93,10 @@ func (qc *QdrantClient) ensureCollection(ctx context.Context) error {
 		return fmt.Errorf("failed to check if collection exists: %w", err)
 	}
 
+	if exists == nil || exists.Result == nil {
+		return fmt.Errorf("collection existence response is empty")
+	}
+
 	if exists.Result.Exists {
 		return nil
 	}

@@ -7,7 +7,7 @@
 - A **worker** downloads RSS/Atom feeds, converts feed items into articles, and writes them to a local bbolt database.
 - An **API server** reads that database and exposes articles and optional semantic search over HTTP.
 
-The repository is organized as a Go workspace containing four Go modules: `domain`, `storage`, `worker`, and `api`. The modules communicate through interfaces from `domain`, keeping feed parsing, persistence, embeddings, and HTTP concerns separated.
+The repository is organized as a Go workspace containing five Go modules: `domain`, `storage`, `summarizer`, `worker`, and `api`. The modules communicate through interfaces from `domain`, keeping feed parsing, persistence, embeddings, summaries, and HTTP concerns separated.
 
 `domain` is the ideological core of the project: a dependency-free package of entities and contracts on which every other module relies. The bbolt store, the `gofeed`-based feed reader, the Ollama embedder, and the Qdrant client are swappable implementation details — a deliberately clean (hexagonal-style) architecture built around interfaces rather than a framework built around conventions. The standard library carries most of the weight (`http.ServeMux`, `time.Ticker`, `context`, `//go:embed`), and JSON serves as both the storage format and the HTTP wire format.
 
@@ -19,6 +19,7 @@ The application is self-contained for basic use: only Go, the repository, and ne
 |---|---|---|
 | `domain` | `domain/` | Core types and interfaces |
 | `storage` | `storage/` | bbolt persistence, Ollama embeddings, and Qdrant integration |
+| `summarizer` | `summarizer/` | Ollama chat-model summaries |
 | `worker` | `worker/` | RSS/Atom polling and article ingestion |
 | `api` | `api/` | HTTP handlers, OpenAPI, and the embedded web UI |
 

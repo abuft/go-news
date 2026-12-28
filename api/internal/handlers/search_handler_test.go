@@ -98,6 +98,19 @@ func TestSearchHandlerMissingQuery(t *testing.T) {
 	}
 }
 
+func TestSearchHandlerTrimsQuery(t *testing.T) {
+	searchable := &fakeSearchable{}
+
+	rec := serveSearch(t, searchable, "/search?q=%20%20football%20%20")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if searchable.lastQuery != "football" {
+		t.Errorf("query = %q, want %q", searchable.lastQuery, "football")
+	}
+}
+
 func TestSearchHandlerInvalidLimit(t *testing.T) {
 	rec := serveSearch(t, &fakeSearchable{}, "/search?q=football&limit=abc")
 

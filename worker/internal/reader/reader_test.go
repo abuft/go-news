@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -114,6 +115,30 @@ func TestFetchFeedInvalidDocument(t *testing.T) {
 
 	if _, err := NewRSSReader().FetchFeed(context.Background(), server.URL); err == nil {
 		t.Fatal("FetchFeed() error = nil, want error for an unparseable document")
+	}
+}
+
+func TestFetchFeedUsesLinkOrGeneratedArticleID(t *testing.T) {
+	body := `<?xml version="1.0"?>
+<rss version="2.0"><channel>
+<title>Test Feed</title><link>https://example.com</link>
+<item><title>Link fallback</title><link>https://example.com/link-fallback</link></item>
+<item><title>Generated fallback</title><description>No guid or link</description></item>
+</channel></rss>`
+	server := newFeedServer(t, body)
+
+	feed, err := NewRSSReader().FetchFeed(context.Background(), server.URL)
+	if err != nil {
+		t.Fatalf("FetchFeed() error: %v", err)
+	}
+	if len(feed.Articles) != 2 {
+		t.Fatalf("feed contains %d articles, want 2", len(feed.Articles))
+	}
+	if feed.Articles[0].ID != "https://example.com/link-fallback" {
+		t.Errorf("link fallback ID = %q, want link", feed.Articles[0].ID)
+	}
+	if feed.Articles[1].ID == "" || !strings.HasPrefix(feed.Articles[1].ID, "generated:") {
+		t.Errorf("generated fallback ID = %q, want generated: prefix", feed.Articles[1].ID)
 	}
 }
 

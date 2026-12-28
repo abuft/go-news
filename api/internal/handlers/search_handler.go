@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/abuft/go-news/domain"
 )
@@ -33,7 +34,7 @@ func (sh *SearchHandlers) HandleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse the query parameter from the request
-	query := r.URL.Query().Get("q")
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
 		http.Error(w, "Missing query parameter 'q'", http.StatusBadRequest)
 		return

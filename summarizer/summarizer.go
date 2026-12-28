@@ -89,7 +89,7 @@ const topicPrompt = `You are summarizing news articles related to: "%[1]s"
 
 Focus on information relevant to "%[1]s". Create a cohesive summary that answers
 what's new or important about this topic. If articles cover different aspects
-organize your summery logically.`
+organize your summary logically.`
 
 const generalPrompt = `You are summarizing recent news articles.
 

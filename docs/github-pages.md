@@ -78,7 +78,8 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-The example copies the static assets but assumes `api/web/static/openapi.json` exists. Generate it before the build by running the API:
+The example copies the static assets but the repository does not commit a generated
+`api/web/static/openapi.json`. Generate it before the build by running the API:
 
 ```bash
 go run ./api/cmd/api

@@ -178,7 +178,9 @@ worker/
   stopping the loop gracefully.
 - `internal/reader.RSSReader` implements `domain.Fetcher` with
   [`holmes89/gofeed`](https://github.com/holmes89/gofeed), mapping feed items to
-  `domain.Article` values (GUID → `ID`, `PublishedParsed` → `Published`).
+  `domain.Article` values (GUID → `ID`, link fallback for items without a GUID,
+  a stable generated ID for items without either, and `PublishedParsed` →
+  `Published`).
 
 ### `api`
 
@@ -668,7 +670,7 @@ The same steps without `make`:
 
 ```bash
 # format
-gofmt -l -w ./api ./domain ./storage ./worker
+gofmt -l -w ./api ./domain ./storage ./summarizer ./worker
 
 # vet each module
 (cd api && go vet ./...)
@@ -691,6 +693,7 @@ required):
 |---|---|---|
 | `domain` | `article_test.go` | JSON shape and round-trip of `Article`, including a nil publication date |
 | `storage` | `store_test.go`, `search_store_test.go`, `qdrant_client_test.go` | adding/reading/overwriting articles, ordering and limiting of `GetRecent`, unknown IDs, the reader not holding the file lock; indexing and searching with a fake embedder and vector store, including skipped embedding failures and stale matches; Qdrant point-ID and address parsing |
+| `summarizer` | `summarizer_test.go` | prompt construction, trimmed and empty model responses, canceled contexts, and the no-articles guard |
 | `api` | `internal/handlers/*_test.go`, `openapi/openapi_test.go`, `web/web_test.go` | article and search handlers (JSON output, defaults, 400/405/500/503), OpenAPI validation with coverage of every route and payload schema, embedded UI assets |
 | `worker` | `internal/reader/reader_test.go`, `cmd/worker/main_test.go` | RSS parsing (fields, dates, HTTP/invalid-document/canceled-context errors) and per-cycle ingestion, optional indexing and backfill with a fake fetcher against a temporary database |
 

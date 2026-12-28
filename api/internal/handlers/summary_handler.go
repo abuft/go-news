@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/abuft/go-news/domain"
@@ -73,7 +74,7 @@ func (sh *SummaryHandlers) HandleSummary(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	prompt := r.URL.Query().Get("prompt")
+	prompt := strings.TrimSpace(r.URL.Query().Get("prompt"))
 	count := 10
 	if s := r.URL.Query().Get("count"); s != "" {
 		if n, err := strconv.Atoi(s); err == nil && n > 0 && n <= 20 {

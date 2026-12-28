@@ -166,6 +166,31 @@ func TestGetRecentEmptyDatabase(t *testing.T) {
 	}
 }
 
+func TestGetRecentRejectsNonPositiveLimit(t *testing.T) {
+	store := newStore(t)
+
+	for _, n := range []int{0, -1} {
+		got, err := store.GetRecent(n)
+		if err != nil {
+			t.Fatalf("GetRecent(%d) error: %v", n, err)
+		}
+		if len(got) != 0 {
+			t.Errorf("GetRecent(%d) returned %d articles, want 0", n, len(got))
+		}
+	}
+}
+
+func TestAddArticlesRejectsNilAndEmptyID(t *testing.T) {
+	store := newStore(t)
+
+	if err := store.AddArticles(context.Background(), []*domain.Article{nil}); err == nil {
+		t.Fatal("AddArticles() with a nil article returned no error")
+	}
+	if err := store.AddArticles(context.Background(), []*domain.Article{{Title: "Missing ID"}}); err == nil {
+		t.Fatal("AddArticles() with an empty article ID returned no error")
+	}
+}
+
 func TestBoltReaderReadsWithoutHoldingTheLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "articles.db")
 
